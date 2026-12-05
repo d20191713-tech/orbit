@@ -1,0 +1,193 @@
+<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#0B0E1E">
+<title>Focus · Orbit</title><link rel="manifest" href="manifest.webmanifest"><link rel="apple-touch-icon" href="apple-touch-icon.png"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><meta name="apple-mobile-web-app-title" content="Orbit">
+<link rel="stylesheet" href="kit.css"><script src="kit.js"></script>
+<style>
+.ring .in span{color:var(--muted);font-size:14px;margin-top:4px;max-width:140px;text-align:center;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ring .track{stroke:var(--surface2)}
+.ring .arc{transition:stroke-dashoffset .9s linear}
+.ctrl{display:flex;justify-content:center;gap:12px;margin-top:6px}
+.ctrl .btn{min-width:120px}
+.pomos{display:flex;justify-content:center;gap:6px;margin-top:12px}
+.pomos i{width:10px;height:10px;border-radius:50%;background:var(--surface2)}
+.pomos i.on{background:var(--accent)}
+.taskpick{display:flex;align-items:center;gap:10px;width:100%;text-align:left;padding:12px 14px;border-radius:var(--r);background:var(--surface);border:1px solid var(--line)}
+.taskpick .grow{min-width:0;flex:1}
+.taskpick svg{width:22px;height:22px;flex:none;color:var(--muted)}
+.taskpick small{display:block;color:var(--muted);font-size:12px}
+.taskpick b{display:block;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+</style></head><body><div class="app" id="app"></div>
+<script>
+/* Focus: a 25/5/15 timer that keeps the right time even if the phone sleeps (it counts from timestamps), a task list, stats. */
+const DEF = { tasks: [], sessions: [], timer: null, lens: { focus: 25, short: 5, long: 15 }, next: "focus", current: null };
+let data = store.load("focus", DEF), view = "timer", tick = null;
+const MODES = { focus: { text: "Фокус", color: "var(--accent)" }, short: { text: "Перерыв", color: "var(--good)" }, long: { text: "Длинный перерыв", color: "var(--accent2)" } };
+const save = () => { store.save("focus", data); syncAlarms(); };
+const reload = () => { data = store.load("focus", DEF); };
+const app = $("app");
+const head = header({ title: "Focus", app: "focus", actions: [{ icon: "gear", label: "Настройки", on: settingsForm }] });
+
+/* ── the timer ── */
+const left = tm => tm.paused != null ? tm.paused : Math.max(0, tm.endAt - Date.now());
+const sessionsOn = key => data.sessions.filter(s => s.mode === "focus" && dayKey(new Date(s.start)) === key);
+function start(mode){
+  mode = mode || data.next || "focus";
+  const len = data.lens[mode] || 25, cur = currentTask();
+  data.timer = { mode, endAt: Date.now() + len * 6e4, len, task: mode === "focus" && cur ? cur.title : (mode === "focus" ? "" : MODES[mode].text), todayId: cur && cur.today ? cur.id : null, taskId: cur && !cur.today ? cur.id : null, started: Date.now() };
+  save(); keepAwake(true); render(); runTick();
+}
+function pause(){ const tm = data.timer; if (!tm || tm.paused != null) return; tm.paused = left(tm); tm.endAt = null; save(); keepAwake(false); render(); }
+function resume(){ const tm = data.timer; if (!tm || tm.paused == null) return; tm.endAt = Date.now() + tm.paused; delete tm.paused; save(); keepAwake(true); render(); runTick(); }
+function addFive(){ const tm = data.timer; if (!tm) return; if (tm.paused != null) tm.paused += 5 * 6e4; else tm.endAt += 5 * 6e4; tm.len += 5; save(); render(); }
+/* stop early or at the end: the minutes go to the session log, the Focus task and the Today task */
+function finish(early, quiet){
+  const tm = data.timer; if (!tm) return;
+  const spent = Math.round((tm.len * 6e4 - left(tm)) / 6e4);
+  if (tm.mode === "focus" && spent > 0) {
+    data.sessions.push({ start: tm.started, min: spent, task: tm.task || "Без задачи", mode: "focus" });
+    if (tm.taskId) { const t = data.tasks.find(x => x.id === tm.taskId); if (t && !early) t.pomos = (t.pomos || 0) + 1; }
+    if (tm.todayId) { const td = store.load("today", { tasks: [] }), t = td.tasks.find(x => x.id === tm.todayId); if (t) { t.focus = (t.focus || 0) + spent; store.save("today", td); } }
+  }
+  if (tm.mode === "focus") data.next = early ? "focus" : (sessionsOn(todayKey()).length % 4 === 0 ? "long" : "short");
+  else data.next = "focus";
+  data.timer = null; save(); keepAwake(false);
+  if (!early && !quiet) { chime(); toast(tm.mode === "focus" ? "Фокус закончен — " + (data.next === "long" ? "длинный перерыв " + data.lens.long : "перерыв " + data.lens.short) + " мин" : "Перерыв окончен — за дело!"); }
+  render();
+}
+function runTick(){
+  clearInterval(tick);
+  tick = setInterval(() => {
+    const tm = data.timer; if (!tm) { clearInterval(tick); return; }
+    if (tm.paused == null && left(tm) <= 0) { finish(false); return; }
+    drawClock();
+  }, 1000);
+}
+const mmss = ms => { const s = Math.ceil(ms / 1000); return pad(Math.floor(s / 60)) + ":" + pad(s % 60); };
+
+/* the task the timer is about: a Focus task or one of today's Today tasks */
+function todayTasks(){ const k = todayKey(); return store.load("today", { tasks: [] }).tasks.filter(t => !t.done && (t.day ? t.day <= k : t.repeat && t.repeat.days.includes(wd(new Date())) && !(t.doneDays || []).includes(k))); }
+function currentTask(){
+  const c = data.current; if (!c) return null;
+  if (c.today) { const t = todayTasks().find(x => x.id === c.id); return t ? { id: t.id, title: t.title, today: true } : null; }
+  const t = data.tasks.find(x => x.id === c.id && !x.done); return t ? { id: t.id, title: t.title, today: false } : null;
+}
+
+function render(){
+  reload();
+  app.innerHTML = ""; app.append(head);
+  const m = sessionsOn(todayKey()).reduce((a, s) => a + s.min, 0);
+  head.setSub(m ? "сегодня в фокусе " + mins(m) : "сегодня ещё без фокуса");
+  const page = h("div", { class: "stack" }); app.append(page);
+  if (view === "timer") renderTimer(page); else if (view === "tasks") renderTasks(page); else renderStats(page);
+  app.append(tabbar([{ id: "timer", icon: "focus", text: "Таймер" }, { id: "tasks", icon: "list", text: "Задачи" }, { id: "stats", icon: "chart", text: "Статистика" }], view, v => { view = v; render(); scrollTo(0, 0); }));
+}
+let clockEls = null;
+function renderTimer(page){
+  const tm = data.timer, mode = tm ? tm.mode : data.next || "focus";
+  const card = h("div", { class: "card", style: "text-align:center" }); page.append(card);
+  if (!tm) toggle(card, null, ["Фокус " + data.lens.focus, "Перерыв " + data.lens.short, "Длинный " + data.lens.long], ["focus", "short", "long"].indexOf(mode), i => { data.next = ["focus", "short", "long"][i]; save(); render(); });
+  const R = 100, C = 2 * Math.PI * R;
+  const svg = h("svg", { viewBox: "0 0 230 230" }, h("circle", { class: "track", cx: 115, cy: 115, r: R, fill: "none", "stroke-width": 12 }),
+    h("circle", { class: "arc", cx: 115, cy: 115, r: R, fill: "none", stroke: MODES[mode].color, "stroke-width": 12, "stroke-linecap": "round", "stroke-dasharray": C, "stroke-dashoffset": 0 }));
+  const big = h("b", { text: mmss(tm ? left(tm) : data.lens[mode] * 6e4) }), sub = h("span", { text: tm ? (tm.paused != null ? "пауза · " : "") + (tm.mode === "focus" ? tm.task || "Фокус" : MODES[tm.mode].text) : MODES[mode].text });
+  card.append(h("div", { class: "ring" }, svg, h("div", { class: "in" }, big, sub)));
+  clockEls = { arc: svg.lastChild, big, C };
+  drawClock();
+  const ctrl = h("div", { class: "ctrl" }); card.append(ctrl);
+  if (!tm) ctrl.append(h("button", { class: "btn primary", onclick: () => start(mode) }, icon("play"), "Старт"));
+  else {
+    ctrl.append(tm.paused != null ? h("button", { class: "btn primary", onclick: resume }, icon("play"), "Дальше") : h("button", { class: "btn primary", onclick: pause }, icon("pause"), "Пауза"));
+    ctrl.append(h("button", { class: "btn ghost", onclick: () => finish(true) }, icon("stop"), tm.mode === "focus" ? "Стоп" : "Пропустить"));
+    card.append(h("button", { class: "btn sm ghost", style: "margin-top:10px", text: "+5 минут", onclick: addFive }));
+  }
+  const n = sessionsOn(todayKey()).length % 4, pomos = h("div", { class: "pomos", title: "До длинного перерыва" });
+  for (let i = 0; i < 4; i++) pomos.append(h("i", { class: i < n ? "on" : "" })); card.append(pomos);
+  card.append(h("p", { class: "hint", style: "margin-top:6px", text: "Каждые 4 фокуса — длинный перерыв. Экран не гаснет, пока идёт таймер." }));
+  /* what we're focusing on */
+  if (!tm || tm.mode === "focus") {
+    page.append(h("div", { class: "lbl", text: "Над чем работаю" }));
+    const cur = currentTask();
+    page.append(h("button", { class: "taskpick", onclick: pickTask }, icon(cur && cur.today ? "today" : "focus"), h("div", { class: "grow" }, h("small", { text: cur ? (cur.today ? "из Today" : "задача Focus") : "можно без задачи" }), h("b", { text: cur ? cur.title : "Выбрать задачу" })), icon("arrow")));
+  }
+}
+function drawClock(){
+  const tm = data.timer; if (!clockEls || view !== "timer") return;
+  const total = tm ? tm.len * 6e4 : 1, l = tm ? left(tm) : total;
+  clockEls.big.textContent = mmss(tm ? l : data.lens[data.next || "focus"] * 6e4);
+  clockEls.arc.setAttribute("stroke-dashoffset", String(clockEls.C * (1 - l / total)));
+  document.title = tm ? mmss(l) + " · Focus" : "Focus · Orbit";
+}
+function pickTask(){
+  menu("Над чем работаю", [
+    { text: "Без задачи", icon: "close", on: () => { data.current = null; save(); render(); } },
+    ...todayTasks().map(t => ({ text: t.title + " · Today", icon: "today", on: () => { data.current = { id: t.id, today: true }; save(); render(); } })),
+    ...data.tasks.filter(t => !t.done).map(t => ({ text: t.title, icon: "focus", on: () => { data.current = { id: t.id, today: false }; save(); render(); } })),
+    { text: "Новая задача…", icon: "plus", on: () => addTask(true) }]);
+}
+
+/* ── tasks ── */
+function renderTasks(page){
+  const entry = h("input", { class: "field", placeholder: "Новая задача для фокуса", enterkeyhint: "done", onkeydown: e => { if (e.key === "Enter") { e.preventDefault(); add(); } } });
+  const add = () => { const t = entry.value.trim(); if (!t) return; data.tasks.push({ id: uid(), title: t, done: false, pomos: 0, created: Date.now() }); save(); render(); };
+  page.append(h("div", { class: "card" }, h("div", { class: "entry" }, entry, h("button", { class: "btn primary", text: "Добавить", onclick: add }))));
+  const open = data.tasks.filter(t => !t.done), done = data.tasks.filter(t => t.done);
+  if (!data.tasks.length) page.append(h("div", { class: "card" }, emptyState("Задач нет", "Добавь то, над чем хочешь посидеть в фокусе, — или бери задачи прямо из Today.")));
+  const row = t => h("div", { class: "item" + (t.done ? " done" : "") }, checkBtn(t.done, () => { t.done = !t.done; save(); render(); }),
+    h("div", { class: "grow" }, h("div", { text: t.title }), h("div", { class: "sub", text: "🍅 " + (t.pomos || 0) + " · " + mins(data.sessions.filter(s => s.task === t.title).reduce((a, s) => a + s.min, 0)) })),
+    t.done ? h("button", { class: "iconbtn", "aria-label": "Удалить", onclick: () => { data.tasks.splice(data.tasks.indexOf(t), 1); save(); render(); } }, icon("trash"))
+      : h("button", { class: "iconbtn", "aria-label": "Фокус на этой задаче", onclick: () => { data.current = { id: t.id, today: false }; view = "timer"; save(); if (!data.timer) start("focus"); else render(); } }, icon("play")));
+  if (open.length) { const c = h("div", { class: "card" }); open.forEach(t => c.append(row(t))); page.append(c); }
+  const tt = todayTasks();
+  if (tt.length) {
+    page.append(h("div", { class: "lbl", text: "Из Today на сегодня" }));
+    const c = h("div", { class: "card" }); page.append(c);
+    tt.forEach(t => c.append(h("div", { class: "item" }, icon("today"), h("div", { class: "grow" }, h("div", { text: t.title }), h("div", { class: "sub", text: (t.est ? "~" + mins(t.est) : "без оценки") + (t.focus ? " · в фокусе " + mins(t.focus) : "") })),
+      h("button", { class: "iconbtn", "aria-label": "Фокус", onclick: () => { data.current = { id: t.id, today: true }; view = "timer"; save(); if (!data.timer) start("focus"); else render(); } }, icon("play")))));
+  }
+  if (done.length) { page.append(h("div", { class: "lbl", text: "Сделано · " + done.length })); const c = h("div", { class: "card" }); done.forEach(t => c.append(row(t))); page.append(c); }
+}
+function addTask(select){
+  let t; sheet("Новая задача", body => { t = field(body, null, "", "Что делаем?"); }, () => { const v = t.value.trim(); if (!v) return "Напиши задачу."; const x = { id: uid(), title: v, done: false, pomos: 0, created: Date.now() }; data.tasks.push(x); if (select) data.current = { id: x.id, today: false }; save(); render(); return null; }, { focus: true, saveText: "Добавить" });
+}
+
+/* ── stats ── */
+function renderStats(page){
+  const byDay = k => data.sessions.filter(s => s.mode === "focus" && dayKey(new Date(s.start)) === k).reduce((a, s) => a + s.min, 0);
+  const days = [...Array(7)].map((_, i) => addDays(new Date(), i - 6)), vals = days.map(d => byDay(dayKey(d))), max = Math.max(60, ...vals);
+  const week = vals.reduce((a, b) => a + b, 0);
+  let streak = 0; for (let d = new Date(), i = 0; i < 365; i++, d = addDays(d, -1)) { if (byDay(dayKey(d))) streak++; else if (i > 0) break; }
+  page.append(h("div", { class: "card" }, h("div", { class: "trio", style: "text-align:center" },
+    h("div", {}, h("span", { class: "small muted", text: "сегодня" }), h("b", { text: mins(byDay(todayKey())) })),
+    h("div", {}, h("span", { class: "small muted", text: "за неделю" }), h("b", { text: mins(week) })),
+    h("div", {}, h("span", { class: "small muted", text: "дней подряд" }), h("b", { text: String(streak) })))));
+  const bars = h("div", { class: "bars" });
+  days.forEach((d, i) => bars.append(h("div", {}, h("span", { text: vals[i] ? vals[i] : "" }), h("i", { class: i === 6 ? "today" : "", style: "height:" + Math.max(3, vals[i] / max * 70) + "px" }), h("span", { text: WD_SHORT[wd(d) - 1] }))));
+  page.append(h("div", { class: "card" }, h("b", { text: "Минуты фокуса по дням" }), h("div", { style: "margin-top:12px" }, bars)));
+  const since = addDays(new Date(), -6).setHours(0, 0, 0, 0), top = {};
+  data.sessions.filter(s => s.mode === "focus" && s.start >= since).forEach(s => top[s.task] = (top[s.task] || 0) + s.min);
+  const list = Object.entries(top).sort((a, b) => b[1] - a[1]).slice(0, 6);
+  if (list.length) { const c = h("div", { class: "card" }, h("b", { text: "На что ушло время за неделю" })); list.forEach(([t, m]) => c.append(h("div", { style: "margin-top:10px" }, h("div", { class: "between small" }, h("span", { class: "ell", text: t }), h("span", { class: "muted", text: mins(m) })), h("div", { class: "meter", style: "margin-top:5px;height:6px" }, h("i", { style: "width:" + (m / list[0][1] * 100) + "%" }))))); page.append(c); }
+  const recent = data.sessions.slice().sort((a, b) => b.start - a.start).slice(0, 8);
+  if (recent.length) { const c = h("div", { class: "card" }, h("b", { text: "Последние сессии" })); recent.forEach(s => { const d = new Date(s.start); c.append(h("div", { class: "between small", style: "margin-top:9px" }, h("span", { class: "ell", text: s.task }), h("span", { class: "muted", text: whenWord(d) + " " + timeStr(d) + " · " + s.min + " мин" }))); }); page.append(c); }
+  else page.append(h("div", { class: "card" }, emptyState("Пока пусто", "Запусти первый фокус — здесь появится статистика.")));
+}
+function settingsForm(){
+  let f, s, l;
+  sheet("Длительность", body => {
+    const r = h("div", { class: "row", style: "gap:10px" }); body.append(r);
+    const c = [0, 1, 2].map(() => { const x = h("div", { class: "grow" }); r.append(x); return x; });
+    f = field(c[0], "Фокус, мин", data.lens.focus, "", { type: "number", inputmode: "numeric", min: 1, max: 180 });
+    s = field(c[1], "Перерыв", data.lens.short, "", { type: "number", inputmode: "numeric", min: 1, max: 60 });
+    l = field(c[2], "Длинный", data.lens.long, "", { type: "number", inputmode: "numeric", min: 1, max: 90 });
+    body.append(h("div", { class: "row wrap", style: "gap:8px;margin-top:10px" }, [[25, 5, 15], [50, 10, 20], [90, 15, 30]].map(p => h("button", { class: "btn sm ghost", type: "button", text: p.join(" / "), onclick: () => { f.value = p[0]; s.value = p[1]; l.value = p[2]; } }))));
+  }, () => {
+    const v = [f, s, l].map(x => parseInt(x.value, 10)); if (v.some(x => !(x > 0 && x <= 180))) return "Минуты — от 1 до 180.";
+    data.lens = { focus: v[0], short: v[1], long: v[2] }; save(); render(); return null;
+  });
+}
+/* the timer ran out while the phone was locked or the page was closed */
+if (data.timer && data.timer.paused == null && left(data.timer) <= 0) { const end = new Date(data.timer.endAt); finish(false, true); toast((data.next === "focus" ? "Перерыв" : "Фокус") + " закончился в " + timeStr(end)); }
+else if (data.timer) { if (data.timer.paused == null) keepAwake(true); runTick(); }
+document.addEventListener("visibilitychange", () => { if (!document.hidden) { reload(); if (data.timer && data.timer.paused == null) { keepAwake(true); runTick(); } render(); } });
+window.pageBack = () => { if (view !== "timer") { view = "timer"; render(); return true; } return false; };
+render();
+</script></body></html>

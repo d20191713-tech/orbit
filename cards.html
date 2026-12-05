@@ -1,0 +1,227 @@
+<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#0B0E1E">
+<title>Cards · Orbit</title><link rel="manifest" href="manifest.webmanifest"><link rel="apple-touch-icon" href="apple-touch-icon.png"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><meta name="apple-mobile-web-app-title" content="Orbit">
+<link rel="stylesheet" href="kit.css"><script src="kit.js"></script>
+<style>
+.deck{display:flex;align-items:center;gap:12px;width:100%;text-align:left;background:var(--surface);border:1px solid var(--line);border-radius:var(--r);padding:14px 16px;box-shadow:var(--shadow)}
+.deck .dot{width:12px;height:42px;border-radius:6px;background:var(--c);flex:none}
+.deck .grow{min-width:0;flex:1}
+.deck b{display:block;font-family:var(--f-display);font-size:17px}
+.deck small{color:var(--muted);font-size:13px}
+.deck svg{width:20px;height:20px;color:var(--faint);flex:none}
+.flash{perspective:1200px;margin:6px 0 14px}
+.flash .inner{position:relative;min-height:300px;transition:transform .45s cubic-bezier(.3,.7,.3,1);transform-style:preserve-3d}
+.flash.flipped .inner{transform:rotateY(180deg)}
+.flash .face{position:absolute;inset:0;backface-visibility:hidden;-webkit-backface-visibility:hidden;border-radius:22px;background:var(--surface);border:1px solid var(--line);box-shadow:var(--shadow);display:flex;flex-direction:column;align-items:center;justify-content:center;padding:26px 20px;text-align:center}
+.flash .face.rear{transform:rotateY(180deg)}
+.flash .word{font-family:var(--f-display);font-size:30px;font-weight:800;line-height:1.2;word-break:break-word;white-space:pre-line}
+.flash .face small{position:absolute;top:14px;left:0;right:0;color:var(--faint);font-size:12px;letter-spacing:.06em;text-transform:uppercase}
+.flash .face .say{position:absolute;bottom:12px;right:12px}
+.flash .tap{color:var(--faint);font-size:13px;margin-top:16px}
+.grades{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+.grades button{border-radius:14px;padding:10px 4px;font-weight:700;font-size:14px;background:var(--surface2);display:flex;flex-direction:column;align-items:center;gap:2px}
+.grades button small{font-weight:500;font-size:11px;color:var(--muted)}
+.grades .g0{color:var(--bad)} .grades .g1{color:var(--warn)} .grades .g2{color:var(--good)} .grades .g3{color:var(--accent2)}
+.colors{display:flex;gap:10px}
+.colors button{width:30px;height:30px;border-radius:50%;border:2px solid var(--line)}
+.colors button[aria-pressed="true"]{box-shadow:0 0 0 3px var(--accent)}
+</style></head><body><div class="app" id="app"></div>
+<script>
+/* Cards: flashcards with spaced repetition — the app shows each card again just before you'd forget it. */
+let data = store.load("cards", { decks: [], cards: [], log: {} }), view = "decks", deckId = null, review = null, q = "";
+const COLORS = ["#8C6EFF", "#3DD3A0", "#2CCFEA", "#F2B24C", "#FF6E8C"];
+const save = () => store.save("cards", data);
+const app = $("app");
+const head = header({ title: "Cards", app: "cards", actions: [{ icon: "chart", label: "Статистика", on: () => { view = view === "stats" ? "decks" : "stats"; render(); } }] });
+const T = () => todayKey();
+const isDue = c => !c.due || c.due <= T();
+const deckCards = id => data.cards.filter(c => c.deck === id);
+const deckOf = id => data.decks.find(d => d.id === id);
+
+/* ── spaced repetition (a light SM-2): 0 again · 1 hard · 2 good · 3 easy ── */
+function nextInterval(c, g){
+  const iv = c.interval || 0, ease = c.ease || 2.5, reps = c.reps || 0;
+  if (g === 0) return 0;
+  if (g === 1) return Math.max(1, Math.round(iv * 1.2));
+  const good = reps === 0 ? 1 : reps === 1 ? 3 : Math.max(iv + 1, Math.round(iv * ease));
+  return g === 2 ? good : Math.max(4, Math.round(good * 1.35));
+}
+function grade(c, g){
+  const iv = nextInterval(c, g);
+  c.ease = clamp((c.ease || 2.5) + [-0.2, -0.15, 0, 0.15][g], 1.3, 3.2);
+  c.reps = g === 0 ? 0 : (c.reps || 0) + 1;
+  c.interval = iv; c.due = dayKey(addDays(new Date(), iv)); c.last = T();
+  data.log[T()] = (data.log[T()] || 0) + 1; save();
+}
+const ivText = d => d === 0 ? "<1 дн" : d < 30 ? d + " дн" : d < 365 ? Math.round(d / 30) + " мес" : (Math.round(d / 36.5) / 10) + " г";
+
+/* ── voice: the phone reads a word aloud ── */
+function langOf(text, deck){
+  if (deck && deck.lang) return deck.lang;
+  return /[а-яё]/i.test(text) ? "ru-RU" : "en-US";
+}
+function say(text, deck){
+  try {
+    if (!window.speechSynthesis) { toast("Этот телефон не умеет читать вслух"); return; }
+    speechSynthesis.cancel(); const u = new SpeechSynthesisUtterance(text); u.lang = langOf(text, deck); u.rate = 0.9;
+    const v = speechSynthesis.getVoices().find(x => x.lang && x.lang.replace("_", "-").startsWith(u.lang.slice(0, 2))); if (v) u.voice = v;
+    speechSynthesis.speak(u);
+  } catch (e) {}
+}
+
+function render(){
+  app.innerHTML = ""; app.append(head);
+  const due = data.cards.filter(isDue).length;
+  head.setSub(review ? "повторение" : due ? due + " " + plural(due, "карточка", "карточки", "карточек") + " на сегодня" : "на сегодня всё повторено");
+  const page = h("div", { class: "stack" }); app.append(page);
+  if (review) renderReview(page); else if (view === "deck") renderDeck(page); else if (view === "stats") renderStats(page); else renderDecks(page);
+}
+function renderDecks(page){
+  const due = data.cards.filter(isDue);
+  if (data.cards.length) page.append(h("div", { class: "card", style: "text-align:center" },
+    h("div", { class: "big", text: String(due.length) }), h("div", { class: "muted", text: due.length ? plural(due.length, "карточка ждёт", "карточки ждут", "карточек ждут") + " повторения" : "Сегодня всё повторено 🎉" }),
+    due.length ? h("button", { class: "btn primary", style: "width:100%;margin-top:14px", onclick: () => startReview(null) }, icon("play"), "Учить все") : h("p", { class: "hint", text: "Завтра: " + data.cards.filter(c => c.due === dayKey(addDays(new Date(), 1))).length + " " + plural(data.cards.filter(c => c.due === dayKey(addDays(new Date(), 1))).length, "карточка", "карточки", "карточек") })));
+  page.append(h("div", { class: "between" }, h("div", { class: "lbl", style: "margin:0", text: "Колоды" }), h("button", { class: "btn sm ghost", onclick: () => editDeck(null) }, icon("plus"), "Колода")));
+  if (!data.decks.length) { page.append(h("div", { class: "card" }, emptyState("Колод пока нет", "Создай колоду — например «Английский» — и добавь слова: можно сразу списком «слово - перевод»."))); return; }
+  data.decks.forEach(d => {
+    const cs = deckCards(d.id), dn = cs.filter(isDue).length, learned = cs.filter(c => (c.interval || 0) >= 21).length;
+    page.append(h("button", { class: "deck", style: "--c:" + d.color, onclick: () => { deckId = d.id; view = "deck"; q = ""; render(); scrollTo(0, 0); } },
+      h("span", { class: "dot" }), h("div", { class: "grow" }, h("b", { text: d.name }), h("small", { text: cs.length + " " + plural(cs.length, "карточка", "карточки", "карточек") + (learned ? " · выучено " + learned : "") })),
+      dn ? h("span", { class: "pill acc", text: dn + " на сегодня" }) : h("span", { class: "pill good", text: "✓" }), icon("arrow")));
+  });
+}
+function renderDeck(page){
+  const d = deckOf(deckId); if (!d) { view = "decks"; return render(); }
+  head.setSub(d.name);
+  const cs = deckCards(d.id), dn = cs.filter(isDue);
+  page.append(h("div", { class: "row", style: "gap:8px" },
+    h("button", { class: "btn primary grow", disabled: !cs.length, onclick: () => startReview(d.id, !dn.length) }, icon("play"), dn.length ? "Учить " + dn.length : "Повторить всё"),
+    h("button", { class: "btn ghost", "aria-label": "Настройки колоды", onclick: () => editDeck(d) }, icon("gear"))));
+  page.append(h("div", { class: "row", style: "gap:8px" },
+    h("button", { class: "btn ghost grow", onclick: () => editCard(null, d) }, icon("plus"), "Карточка"),
+    h("button", { class: "btn ghost grow", onclick: () => bulkAdd(d) }, icon("list"), "Списком")));
+  if (cs.length > 6) page.append(h("input", { class: "field", type: "search", placeholder: "Найти в колоде", value: q, oninput: e => { q = e.target.value; drawCards(); } }));
+  const list = h("div", { class: "card", id: "clist" }); page.append(list);
+  drawCards();
+}
+function drawCards(){
+  const d = deckOf(deckId), list = $("clist"); if (!list) return; list.innerHTML = "";
+  const w = q.trim().toLowerCase();
+  const cs = deckCards(d.id).filter(c => !w || (c.front + " " + c.back).toLowerCase().includes(w)).sort((a, b) => (a.due || "").localeCompare(b.due || ""));
+  if (!cs.length) { list.append(emptyState(deckCards(d.id).length ? "Не нашлось" : "Карточек нет", deckCards(d.id).length ? "" : "Добавь первые: по одной или списком «слово - перевод».")); return; }
+  cs.forEach(c => list.append(h("div", { class: "item", onclick: () => editCard(c, d) },
+    h("div", { class: "grow" }, h("div", { style: "font-weight:600", text: c.front }), h("div", { class: "sub", text: c.back })),
+    h("span", { class: "pill" + (isDue(c) ? " acc" : ""), text: isDue(c) ? "сегодня" : (c.interval || 0) >= 21 ? "выучено" : whenWord(fromKey(c.due)) }),
+    h("button", { class: "iconbtn", "aria-label": "Прочитать вслух", onclick: e => { e.stopPropagation(); say(c.front, d); } }, icon("volume")))));
+}
+
+/* ── review ── */
+function startReview(id, all){
+  let cs = (id ? deckCards(id) : data.cards).filter(c => all || isDue(c));
+  cs = cs.sort(() => Math.random() - 0.5);
+  if (!cs.length) { toast("Нечего повторять"); return; }
+  review = { deck: id, queue: cs.map(c => c.id), done: 0, total: cs.length, flipped: false, reverse: id ? !!(deckOf(id) || {}).reverse : false, again: 0 };
+  render(); scrollTo(0, 0);
+}
+function renderReview(page){
+  const c = data.cards.find(x => x.id === review.queue[0]);
+  if (!c) return finishReview(page);
+  const d = deckOf(c.deck), rev = review.reverse && (c.reps || 0) % 2 === 1;
+  const front = rev ? c.back : c.front, back = rev ? c.front : c.back;
+  page.append(h("div", { class: "between" }, h("button", { class: "btn sm ghost", onclick: () => { review = null; render(); } }, icon("close"), "Хватит"),
+    h("span", { class: "muted small", text: review.done + " / " + review.total })));
+  page.append(h("div", { class: "meter" }, h("i", { style: "width:" + (review.done / review.total * 100) + "%" })));
+  /* flip in place (with the turn animation), then swap the button for the grades */
+  const grades = () => { const g = h("div", { class: "grades" });
+    [["Снова", 0], ["Трудно", 1], ["Хорошо", 2], ["Легко", 3]].forEach(([t, n]) => g.append(h("button", { class: "g" + n, onclick: () => answer(c, n) }, t, h("small", { text: ivText(nextInterval(c, n)) })))); return g; };
+  const flip = () => { if (review.flipped) return; review.flipped = true; flash.classList.add("flipped"); if (showBtn) showBtn.replaceWith(grades()); };
+  let showBtn = null;
+  const flash = h("div", { class: "flash" + (review.flipped ? " flipped" : ""), onclick: flip },
+    h("div", { class: "inner" },
+      h("div", { class: "face" }, h("small", { text: d ? d.name : "" }), h("div", { class: "word", text: front }), h("div", { class: "tap", text: "нажми, чтобы перевернуть" }),
+        h("button", { class: "iconbtn say", "aria-label": "Прочитать вслух", onclick: e => { e.stopPropagation(); say(front, rev ? null : d); } }, icon("volume"))),
+      h("div", { class: "face rear" }, h("small", { text: front }), h("div", { class: "word", text: back }),
+        h("button", { class: "iconbtn say", "aria-label": "Прочитать вслух", onclick: e => { e.stopPropagation(); say(back, rev ? d : null); } }, icon("volume")))));
+  page.append(flash);
+  if (!review.flipped) page.append(showBtn = h("button", { class: "btn primary", style: "width:100%", text: "Показать ответ", onclick: flip }));
+  else page.append(grades());
+}
+function answer(c, g){
+  grade(c, g); review.queue.shift(); review.flipped = false;
+  if (g === 0) { review.queue.splice(Math.min(review.queue.length, 3), 0, c.id); review.again++; } else review.done++;
+  render();
+}
+function finishReview(page){
+  const n = review.total, today = data.log[T()] || 0;
+  page.append(h("div", { class: "card", style: "text-align:center;padding:30px 20px" }, h("div", { style: "font-size:48px", text: "🎉" }), h("div", { class: "big", text: "Готово!" }),
+    h("p", { class: "muted", text: "Повторено " + n + " " + plural(n, "карточка", "карточки", "карточек") + (review.again ? ", забытых — " + review.again : "") + ". Сегодня всего ответов: " + today + "." }),
+    h("button", { class: "btn primary", style: "width:100%;margin-top:8px", text: "К колодам", onclick: () => { view = review.deck ? "deck" : "decks"; review = null; render(); } })));
+}
+
+/* ── editing ── */
+function editDeck(d){
+  const isNew = !d; d = d || { id: uid(), name: "", color: COLORS[data.decks.length % COLORS.length], lang: "", reverse: false };
+  let name, color = d.color, lang, rev;
+  sheet(isNew ? "Новая колода" : "Колода", body => {
+    name = field(body, "Название", d.name, "Например: Английский");
+    lang = picker(body, "Язык для озвучки лицевой стороны", [{ value: "", text: "Определять сам" }, { value: "en-US", text: "Английский" }, { value: "de-DE", text: "Немецкий" }, { value: "fr-FR", text: "Французский" }, { value: "es-ES", text: "Испанский" }, { value: "tr-TR", text: "Турецкий" }, { value: "uz-UZ", text: "Узбекский" }, { value: "ko-KR", text: "Корейский" }, { value: "zh-CN", text: "Китайский" }, { value: "ru-RU", text: "Русский" }], d.lang || "");
+    rev = h("input", { type: "checkbox", id: "rev", checked: !!d.reverse });
+    body.append(h("label", { for: "rev", class: "row", style: "gap:10px;margin-top:12px;font-size:15px;color:var(--fg)" }, rev, "Спрашивать и наоборот (перевод → слово)"));
+    body.append(h("label", { text: "Цвет" }));
+    const cw = h("div", { class: "colors" }); COLORS.forEach(c => cw.append(h("button", { type: "button", "aria-label": "Цвет", "aria-pressed": String(c === color), style: "background:" + c, onclick: e => { color = c; cw.querySelectorAll("button").forEach(b => b.setAttribute("aria-pressed", String(b === e.currentTarget))); } }))); body.append(cw);
+  }, () => {
+    const n = name.value.trim(); if (!n) return "Назови колоду.";
+    Object.assign(d, { name: n, color, lang: lang.value, reverse: rev.checked }); if (isNew) { data.decks.push(d); deckId = d.id; view = "deck"; } save(); render(); return null;
+  }, { focus: isNew, saveText: isNew ? "Создать" : "Сохранить", onDelete: isNew ? null : () => confirmSheet("Удалить колоду?", "«" + d.name + "» и все её карточки (" + deckCards(d.id).length + ") удалятся.", "Удалить", () => { data.decks = data.decks.filter(x => x !== d); data.cards = data.cards.filter(c => c.deck !== d.id); view = "decks"; save(); render(); }) });
+}
+function editCard(c, d){
+  const isNew = !c; let f, b;
+  sheet(isNew ? "Новая карточка" : "Карточка", body => {
+    f = area(body, "Лицевая сторона", c ? c.front : "", "слово или вопрос", 2);
+    b = area(body, "Обратная сторона", c ? c.back : "", "перевод или ответ", 2);
+    if (c) body.append(h("p", { class: "hint", text: "Повторений: " + (c.reps || 0) + " · следующий раз: " + (isDue(c) ? "сегодня" : whenWord(fromKey(c.due))) }));
+  }, () => {
+    const fv = f.value.trim(), bv = b.value.trim(); if (!fv || !bv) return "Заполни обе стороны.";
+    if (isNew) { data.cards.push({ id: uid(), deck: d.id, front: fv, back: bv, due: T(), interval: 0, ease: 2.5, reps: 0, created: Date.now() }); save(); render(); setTimeout(() => editCard(null, d), 80); toast("Добавлено. Следующая:"); return null; }
+    Object.assign(c, { front: fv, back: bv }); save(); render(); return null;
+  }, { focus: true, saveText: isNew ? "Добавить" : "Сохранить", onDelete: isNew ? null : () => { const i = data.cards.indexOf(c); data.cards.splice(i, 1); save(); render(); toast("Карточка удалена", () => { data.cards.splice(i, 0, c); save(); render(); }); } });
+}
+/* «apple - яблоко» on each line */
+function parseBulk(text){
+  return text.split("\n").map(l => l.trim()).filter(Boolean).map(l => { const m = l.match(/^(.+?)\s*(?:\s[-–—]\s|\t|=|:|;)\s*(.+)$/) || l.match(/^(.+?)\s*[-–—]\s*(.+)$/); return m ? { front: m[1].trim(), back: m[2].trim() } : null; }).filter(Boolean);
+}
+function bulkAdd(d){
+  let t, info;
+  sheet("Добавить списком", body => {
+    t = area(body, null, "", "apple - яблоко\nto give up - бросить\nkitob - книга", 8);
+    info = h("p", { class: "hint", text: "Каждая строка — карточка: слово, тире, перевод. Можно скопировать из заметок." }); body.append(info);
+    t.addEventListener("input", () => { const n = parseBulk(t.value).length; info.textContent = n ? "Будет " + n + " " + plural(n, "карточка", "карточки", "карточек") : "Каждая строка — карточка: слово, тире, перевод."; });
+  }, () => {
+    const list = parseBulk(t.value); if (!list.length) return "Не нашёл строк вида «слово - перевод».";
+    const have = new Set(deckCards(d.id).map(c => c.front.toLowerCase()));
+    const fresh = list.filter(x => !have.has(x.front.toLowerCase()));
+    fresh.forEach(x => data.cards.push({ id: uid(), deck: d.id, front: x.front, back: x.back, due: T(), interval: 0, ease: 2.5, reps: 0, created: Date.now() }));
+    save(); render(); toast("Добавлено " + fresh.length + (list.length > fresh.length ? ", повторов пропущено: " + (list.length - fresh.length) : "")); return null;
+  }, { focus: true, saveText: "Добавить" });
+}
+
+/* ── stats ── */
+function renderStats(page){
+  head.setSub("статистика");
+  let streak = 0; for (let d = new Date(), i = 0; i < 400; i++, d = addDays(d, -1)) { if (data.log[dayKey(d)]) streak++; else if (i > 0) break; }
+  const learned = data.cards.filter(c => (c.interval || 0) >= 21).length;
+  page.append(h("div", { class: "card" }, h("div", { class: "trio", style: "text-align:center" },
+    h("div", {}, h("span", { class: "small muted", text: "сегодня" }), h("b", { text: String(data.log[T()] || 0) })),
+    h("div", {}, h("span", { class: "small muted", text: "дней подряд" }), h("b", { text: String(streak) })),
+    h("div", {}, h("span", { class: "small muted", text: "выучено" }), h("b", { text: learned + " / " + data.cards.length })))));
+  const days = [...Array(7)].map((_, i) => addDays(new Date(), i)), vals = days.map((d, i) => data.cards.filter(c => i === 0 ? isDue(c) : c.due === dayKey(d)).length), max = Math.max(5, ...vals);
+  const bars = h("div", { class: "bars" });
+  days.forEach((d, i) => bars.append(h("div", {}, h("span", { text: vals[i] || "" }), h("i", { class: i === 0 ? "today" : "", style: "height:" + Math.max(3, vals[i] / max * 70) + "px" }), h("span", { text: i === 0 ? "сег" : WD_SHORT[wd(d) - 1] }))));
+  page.append(h("div", { class: "card" }, h("b", { text: "Сколько повторять на неделе" }), h("div", { style: "margin-top:12px" }, bars)));
+  const past = [...Array(14)].map((_, i) => addDays(new Date(), i - 13)), pv = past.map(d => data.log[dayKey(d)] || 0), pmax = Math.max(5, ...pv);
+  const pb = h("div", { class: "bars" }); past.forEach((d, i) => pb.append(h("div", {}, h("i", { class: i === 13 ? "today" : "", style: "height:" + Math.max(3, pv[i] / pmax * 70) + "px" }), h("span", { text: i % 2 ? "" : d.getDate() }))));
+  page.append(h("div", { class: "card" }, h("b", { text: "Ответы за 2 недели" }), h("div", { style: "margin-top:12px" }, pb)));
+  page.append(h("button", { class: "btn ghost", text: "← К колодам", onclick: () => { view = "decks"; render(); } }));
+}
+window.pageBack = () => { if (review) { review = null; render(); return true; } if (view !== "decks") { view = "decks"; render(); return true; } return false; };
+render();
+</script></body></html>

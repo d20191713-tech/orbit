@@ -1,0 +1,120 @@
+<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#0B0E1E">
+<title>Projects · Orbit</title><link rel="manifest" href="manifest.webmanifest"><link rel="apple-touch-icon" href="apple-touch-icon.png"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><meta name="apple-mobile-web-app-title" content="Orbit">
+<link rel="stylesheet" href="kit.css"><script src="kit.js"></script>
+<style>
+.proj{display:block;width:100%;text-align:left;background:var(--surface);border:1px solid var(--line);border-radius:var(--r);padding:14px 16px;box-shadow:var(--shadow);position:relative;overflow:hidden}
+.proj::before{content:"";position:absolute;left:0;top:0;bottom:0;width:4px;background:var(--c)}
+.proj b{font-family:var(--f-display);font-size:17px}
+.proj p{margin:3px 0 0;color:var(--muted);font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.proj .meter{margin:10px 0 6px;height:6px}
+.proj .meter i{background:var(--c)}
+.proj .meta{display:flex;flex-wrap:wrap;gap:4px 12px;font-size:12px;color:var(--faint)}
+.live{color:var(--bad);font-weight:700}
+.kcard{display:flex;align-items:center;gap:10px;padding:12px 14px;border-radius:14px;background:var(--surface);border:1px solid var(--line);cursor:pointer}
+.kcard .grow{min-width:0;flex:1}
+.kcard small{display:block;color:var(--faint);font-size:12px;margin-top:2px}
+.kcard .mv{flex:none}
+.timer{display:flex;align-items:center;gap:12px}
+.timer .clock{font-family:var(--f-display);font-size:26px;font-weight:800;font-variant-numeric:tabular-nums}
+.colors{display:flex;gap:10px}
+.colors button{width:30px;height:30px;border-radius:50%;border:2px solid var(--line)}
+.colors button[aria-pressed="true"]{box-shadow:0 0 0 3px var(--accent)}
+</style></head><body><div class="app" id="app"></div>
+<script>
+/* Projects: each project is a small board — Идеи → В работе → Готово — with a timer that keeps how long you spent on it. */
+let data = store.load("projects", { projects: [] }), openId = null, col = 1, tick = null;
+const COLS = ["Идеи", "В работе", "Готово"];
+const COLORS = ["#8C6EFF", "#2CCFEA", "#3DD3A0", "#F2B24C", "#FF6E8C"];
+const save = () => store.save("projects", data);
+const app = $("app");
+const head = header({ title: "Projects", app: "projects", actions: [{ icon: "plus", label: "Новый проект", on: () => editProject(null) }] });
+const proj = () => data.projects.find(p => p.id === openId);
+const spent = (p, from) => (p.log || []).filter(l => !from || l.end > from).reduce((a, l) => a + (l.end - Math.max(l.start, from || 0)), 0) + (p.timer ? Date.now() - Math.max(p.timer, from || 0) : 0);
+const weekStart = () => startOfDay(addDays(new Date(), -(wd(new Date()) - 1))).getTime();
+const hm = ms => { const m = Math.round(ms / 6e4); return m ? mins(m) : "0 мин"; };
+const clock = ms => { const s = Math.floor(ms / 1000); return Math.floor(s / 3600) + ":" + pad(Math.floor(s / 60) % 60) + ":" + pad(s % 60); };
+
+function render(){
+  app.innerHTML = ""; app.append(head);
+  const page = h("div", { class: "stack" }); app.append(page);
+  if (openId && proj()) renderProject(page); else { openId = null; renderList(page); }
+  clearInterval(tick); if (data.projects.some(p => p.timer)) tick = setInterval(() => document.querySelectorAll("[data-live]").forEach(el => { const p = data.projects.find(x => x.id === el.dataset.live); if (p && p.timer) el.textContent = el.dataset.kind === "clock" ? clock(Date.now() - p.timer) : "● идёт " + hm(Date.now() - p.timer); }), 1000);
+}
+function renderList(page){
+  const active = data.projects.filter(p => !p.archived);
+  head.setSub(active.length + " " + plural(active.length, "проект", "проекта", "проектов"));
+  if (!data.projects.length) { page.append(h("div", { class: "card" }, emptyState("Проектов пока нет", "Проект — это большое дело из многих шагов: сайт, ремонт, канал. Нажми «+»."), h("button", { class: "btn primary", style: "width:100%;margin-top:12px", text: "Создать проект", onclick: () => editProject(null) }))); return; }
+  const ws = weekStart(), week = data.projects.reduce((a, p) => a + spent(p, ws), 0);
+  if (week) page.append(h("div", { class: "card tight between" }, h("span", { class: "muted", text: "На этой неделе в проектах" }), h("b", { text: hm(week) })));
+  const card = p => {
+    const cs = p.cards || [], done = cs.filter(c => c.col === 2).length;
+    return h("button", { class: "proj", style: "--c:" + p.color, onclick: () => { openId = p.id; col = 1; render(); scrollTo(0, 0); } },
+      h("div", { class: "between" }, h("b", { text: p.name }), p.timer ? h("span", { class: "live small", "data-live": p.id, text: "● идёт " + hm(Date.now() - p.timer) }) : null),
+      p.desc ? h("p", { text: p.desc }) : null,
+      h("div", { class: "meter" }, h("i", { style: "width:" + (cs.length ? done / cs.length * 100 : 0) + "%" })),
+      h("div", { class: "meta" }, h("span", { text: (n0 => n0 + " " + plural(n0, "идея", "идеи", "идей"))(cs.filter(c => c.col === 0).length) + " · " + cs.filter(c => c.col === 1).length + " в работе · " + done + " готово" }), spent(p, ws) ? h("span", { text: "неделя: " + hm(spent(p, ws)) }) : null));
+  };
+  active.sort((a, b) => (!!b.timer - !!a.timer) || ((b.touched || b.created || 0) - (a.touched || a.created || 0))).forEach(p => page.append(card(p)));
+  const arch = data.projects.filter(p => p.archived);
+  if (arch.length) { page.append(h("div", { class: "lbl", text: "В архиве · " + arch.length })); arch.forEach(p => { const c = card(p); c.style.opacity = ".6"; page.append(c); }); }
+}
+function renderProject(page){
+  const p = proj(), cs = p.cards || (p.cards = []);
+  head.setSub(p.name);
+  const total = spent(p), ws = weekStart();
+  page.append(h("div", { class: "card" },
+    h("div", { class: "between" }, h("div", { style: "min-width:0" }, h("b", { style: "font-family:var(--f-display);font-size:19px", text: p.name }), p.desc ? h("div", { class: "muted small", text: p.desc }) : null),
+      h("button", { class: "iconbtn", "aria-label": "Настройки проекта", onclick: () => editProject(p) }, icon("gear"))),
+    h("div", { class: "timer", style: "margin-top:12px" },
+      p.timer ? h("button", { class: "btn primary", onclick: () => stopTimer(p) }, icon("stop"), "Стоп") : h("button", { class: "btn primary", onclick: () => startTimer(p) }, icon("play"), "Работаю"),
+      h("div", {}, h("div", { class: "clock", "data-live": p.id, "data-kind": "clock", text: p.timer ? clock(Date.now() - p.timer) : hm(spent(p, ws)) }), h("div", { class: "muted small", text: p.timer ? "идёт таймер" : "на этой неделе · всего " + hm(total) })))));
+  const counts = COLS.map((_, i) => cs.filter(c => c.col === i).length);
+  toggle(page, null, COLS.map((n, i) => n + " " + counts[i]), col, i => { col = i; render(); });
+  const entry = h("input", { class: "field", placeholder: col === 0 ? "Новая идея" : col === 1 ? "Что делаю сейчас" : "Что уже сделано", enterkeyhint: "done", onkeydown: e => { if (e.key === "Enter") { e.preventDefault(); add(); } } });
+  const add = () => { const t = entry.value.trim(); if (!t) return; cs.push({ id: uid(), t, col, created: Date.now(), doneAt: col === 2 ? Date.now() : null }); p.touched = Date.now(); save(); render(); setTimeout(() => { const f = document.querySelector(".entry input"); if (f) f.focus(); }, 30); };
+  page.append(h("div", { class: "entry" }, entry, h("button", { class: "btn primary", text: "Добавить", onclick: add })));
+  const list = cs.filter(c => c.col === col).sort((a, b) => col === 2 ? (b.doneAt || 0) - (a.doneAt || 0) : (a.order || a.created) - (b.order || b.created));
+  if (!list.length) page.append(h("div", { class: "card" }, emptyState(["Идей пока нет", "Сейчас ничего не в работе", "Пока ничего не готово"][col], ["Записывай сюда всё, что можно сделать в проекте.", "Перенеси сюда идею, за которую берёшься.", "Сделанное попадает сюда — приятно смотреть."][col])));
+  list.forEach(c => page.append(h("div", { class: "kcard", onclick: () => cardMenu(p, c) },
+    col === 2 ? h("span", { class: "check on", style: "pointer-events:none" }, icon("check")) : null,
+    h("div", { class: "grow" }, h("div", { style: col === 2 ? "color:var(--muted)" : "", text: c.t }), h("small", { text: col === 2 && c.doneAt ? "готово " + whenWord(new Date(c.doneAt)) : "добавлено " + whenWord(new Date(c.created)) })),
+    col < 2 ? h("button", { class: "btn sm ghost mv", "aria-label": "Дальше", onclick: e => { e.stopPropagation(); move(p, c, col + 1); } }, col === 0 ? "В работу" : "Готово") : null)));
+  page.append(h("button", { class: "btn ghost", onclick: () => { openId = null; render(); } }, icon("back"), "Все проекты"));
+}
+function move(p, c, to){
+  c.col = to; c.doneAt = to === 2 ? Date.now() : null; p.touched = Date.now(); save(); render();
+  if (to === 2) { const left = p.cards.filter(x => x.col < 2).length; toast(left ? "Готово! Осталось " + left : "🎉 Всё в проекте сделано", () => { c.col = 1; c.doneAt = null; save(); render(); }); }
+}
+function cardMenu(p, c){
+  menu(c.t, [
+    c.col !== 0 && { text: "В идеи", icon: "list", on: () => move(p, c, 0) },
+    c.col !== 1 && { text: "В работу", icon: "play", on: () => move(p, c, 1) },
+    c.col !== 2 && { text: "Готово", icon: "check", on: () => move(p, c, 2) },
+    { text: "Задачей в Today", icon: "today", on: () => { addTodayTask(c.t, { from: "Projects" }); toast("«" + c.t + "» — в Today"); } },
+    { text: "Переименовать", icon: "edit", on: () => { let f; sheet("Переименовать", b => { f = field(b, null, c.t); }, () => { const v = f.value.trim(); if (!v) return "Пусто."; c.t = v; save(); render(); return null; }, { focus: true }); } },
+    { text: "Удалить", icon: "trash", bad: true, on: () => { const i = p.cards.indexOf(c); p.cards.splice(i, 1); save(); render(); toast("Удалено", () => { p.cards.splice(i, 0, c); save(); render(); }); } }]);
+}
+function startTimer(p){ data.projects.forEach(x => { if (x.timer && x !== p) stopTimer(x, true); }); p.timer = Date.now(); p.touched = Date.now(); save(); render(); }
+function stopTimer(p, quiet){
+  if (!p.timer) return; const ms = Date.now() - p.timer;
+  if (ms > 30000) (p.log = p.log || []).push({ start: p.timer, end: Date.now() });
+  p.timer = null; save(); if (!quiet) { render(); toast(ms > 30000 ? "Записано " + hm(ms) + " в «" + p.name + "»" : "Меньше минуты — не записано"); }
+}
+function editProject(p){
+  const isNew = !p; p = p || { id: uid(), name: "", desc: "", color: COLORS[data.projects.length % COLORS.length], cards: [], log: [], timer: null, created: Date.now() };
+  let name, desc, color = p.color;
+  sheet(isNew ? "Новый проект" : "Проект", (body, close) => {
+    name = field(body, "Название", p.name, "Например: Ремонт комнаты");
+    desc = field(body, "Коротко о нём (необязательно)", p.desc, "Зачем этот проект");
+    body.append(h("label", { text: "Цвет" }));
+    const cw = h("div", { class: "colors" }); COLORS.forEach(c => cw.append(h("button", { type: "button", "aria-label": "Цвет", "aria-pressed": String(c === color), style: "background:" + c, onclick: e => { color = c; cw.querySelectorAll("button").forEach(b => b.setAttribute("aria-pressed", String(b === e.currentTarget))); } }))); body.append(cw);
+    if (!isNew) body.append(h("div", { class: "row wrap", style: "gap:8px;margin-top:14px" },
+      h("button", { class: "btn sm ghost", type: "button", text: p.archived ? "Вернуть из архива" : "В архив", onclick: () => { p.archived = !p.archived; if (p.archived) stopTimer(p, true); save(); openId = null; close(); render(); } })));
+  }, () => {
+    const n = name.value.trim(); if (!n) return "Назови проект.";
+    Object.assign(p, { name: n, desc: desc.value.trim(), color }); if (isNew) { data.projects.push(p); openId = p.id; col = 0; } save(); render(); return null;
+  }, { focus: isNew, saveText: isNew ? "Создать" : "Сохранить", onDelete: isNew ? null : () => confirmSheet("Удалить проект?", "«" + p.name + "», все его карточки и записанное время удалятся.", "Удалить", () => { data.projects = data.projects.filter(x => x !== p); openId = null; save(); render(); }) });
+}
+window.pageBack = () => { if (openId) { openId = null; render(); return true; } return false; };
+render();
+</script></body></html>

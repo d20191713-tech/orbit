@@ -1,0 +1,270 @@
+<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#0B0E1E">
+<title>Today · Orbit</title><link rel="manifest" href="manifest.webmanifest"><link rel="apple-touch-icon" href="apple-touch-icon.png"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><meta name="apple-mobile-web-app-title" content="Orbit">
+<link rel="stylesheet" href="kit.css"><script src="kit.js"></script></head><body><div class="app" id="app"></div>
+<script>
+/* Today: tasks for the day — plain words in, «what matters first», does the day fit, a focus timer, the matrix, the evening summary. */
+let data = store.load("today", { tasks: [], workEnd: 22, lastCarry: "" });
+let view = "day", shown = todayKey();
+const save = () => { store.save("today", data); syncAlarms(); };
+const isRepeat = t => !!(t.repeat && t.repeat.days && t.repeat.days.length);
+const createdKey = t => dayKey(new Date(t.created || 0));
+function onDay(t, key){
+  if (isRepeat(t)) return key >= createdKey(t) && t.repeat.days.includes(wd(fromKey(key))) && !(t.skip || []).includes(key);
+  return t.day === key;
+}
+const doneOn = (t, key) => isRepeat(t) ? (t.doneDays || []).includes(key) : !!t.done;
+const overdue = () => data.tasks.filter(t => !isRepeat(t) && !t.done && t.day && t.day < todayKey());
+const dayTasks = key => data.tasks.filter(t => onDay(t, key));
+function setDone(t, key, on){
+  if (isRepeat(t)){ t.doneDays = (t.doneDays || []).filter(k => k !== key); if (on) t.doneDays.push(key); }
+  else { t.done = on ? key : null; t.doneAt = on ? Date.now() : null; }
+  save();
+}
+
+/* «позвонить в банк 15 мин завтра важно» → the task */
+function parseTask(text){
+  let s = " " + text + " ", important = false, urgent = false;
+  if (/\s(важно|важное|!)\s/i.test(s)) { important = true; s = s.replace(/\s(важно|важное|!)\s/ig, " "); }
+  if (/\s(срочно|срочное|!!)\s/i.test(s)) { urgent = true; s = s.replace(/\s(срочно|срочное|!!)\s/ig, " "); }
+  const dur = parseDuration(s); const w = parseWhen(dur.rest);
+  const day = w.date ? dayKey(w.date) : shown;
+  return { title: w.rest || dur.rest || text.trim(), day, est: dur.min, important, urgent, repeat: w.repeat, time: w.time && !w.repeat ? timeStr(w.date) : "" };
+}
+
+/* ───────── focus timer (shared with the Focus page) ───────── */
+function focusState(){ return store.load("focus", { tasks: [], sessions: [], timer: null, lens: { focus: 25, short: 5, long: 15 } }); }
+function startFocus(t){
+  const f = focusState(); const len = (f.lens && f.lens.focus) || 25;
+  f.timer = { mode: "focus", endAt: Date.now() + len * 6e4, len, task: t.title, todayId: t.id, started: Date.now() };
+  store.save("focus", f); syncAlarms(); toast("Фокус " + len + " мин: «" + t.title + "»"); render();
+}
+function stopFocus(){
+  const f = focusState(); const tm = f.timer; if (!tm) return;
+  const spent = Math.round((Math.min(Date.now(), tm.endAt) - tm.started) / 6e4);
+  if (tm.todayId){ const t = data.tasks.find(x => x.id === tm.todayId); if (t) { t.focus = (t.focus || 0) + spent; save(); } }
+  if (spent > 0) f.sessions.push({ start: tm.started, min: spent, task: tm.task, mode: "focus" });
+  f.timer = null; store.save("focus", f); syncAlarms(); render();
+}
+
+/* ───────── the page ───────── */
+const app = $("app");
+const head = header({ title: "Today", app: "today", actions: [{ icon: "gear", label: "Настройки", on: settingsForm }] });
+let entry, preview;
+function render(){
+  app.innerHTML = ""; app.append(head);
+  const key = shown, list = dayTasks(key), done = list.filter(t => doneOn(t, key)).length;
+  head.setSub((key === todayKey() ? "Сегодня" : whenWord(fromKey(key)).replace(/^./, c => c.toUpperCase())) + " · сделано " + done + " из " + list.length);
+  const page = h("div", { class: "stack" }); app.append(page);
+  if (view === "day") renderDay(page, key, list);
+  else if (view === "matrix") renderMatrix(page);
+  else renderStats(page);
+  app.append(tabbar([{ id: "day", icon: "today", text: "Мой день" }, { id: "matrix", icon: "grid", text: "Матрица" }, { id: "stats", icon: "chart", text: "Статистика" }], view, v => { view = v; render(); scrollTo(0, 0); }));
+}
+
+function inputCard(page){
+  entry = h("input", { class: "field", placeholder: "Что сделать? «завтра позвонить в банк 15 мин»", enterkeyhint: "done", "aria-label": "Новая задача", oninput: showPreview });
+  preview = h("div", { class: "preview" });
+  const form = h("form", { class: "entry", onsubmit: e => { e.preventDefault(); add(); } }, entry, h("button", { class: "btn primary", type: "submit", text: "Добавить" }));
+  page.append(h("div", { class: "card stack", style: "gap:10px" }, form, preview,
+    h("div", { class: "chips scroll" }, ["позвонить в банк 15 мин", "завтра купить продукты", "каждый день зарядка 15 мин", "отчёт к пятнице важно"].map(x => h("button", { class: "chip", type: "button", text: x, onclick: () => { entry.value = x; showPreview(); entry.focus(); } })))));
+}
+function showPreview(){
+  preview.innerHTML = ""; const v = entry.value.trim(); if (!v) return;
+  const p = parseTask(v);
+  preview.append(h("span", { class: "muted", text: "Понял так:" }), h("span", { class: "chip", text: p.title }),
+    h("span", { class: "chip", text: p.repeat ? repeatText(p.repeat) : whenWord(fromKey(p.day)) + (p.time ? " в " + p.time : "") }),
+    p.est ? h("span", { class: "chip", text: "~" + mins(p.est) }) : null, p.important ? h("span", { class: "pill acc", text: "важно" }) : null, p.urgent ? h("span", { class: "pill bad", text: "срочно" }) : null);
+}
+function add(){
+  const v = entry.value.trim(); if (!v) return;
+  const p = parseTask(v);
+  const t = { id: uid(), title: p.title, day: p.repeat ? null : p.day, est: p.est, important: p.important, urgent: p.urgent, repeat: p.repeat, time: p.time, done: null, steps: [], created: Date.now() };
+  data.tasks.push(t); save(); entry.value = "";
+  toast("Добавлено: «" + t.title + "»" + (t.day && t.day !== shown ? " — " + whenWord(fromKey(t.day)) : ""), () => { data.tasks = data.tasks.filter(x => x !== t); save(); render(); });
+  render();
+}
+
+function renderDay(page, key, list){
+  // the day switcher
+  page.append(h("div", { class: "between" },
+    h("button", { class: "iconbtn", "aria-label": "Предыдущий день", onclick: () => { shown = dayKey(addDays(fromKey(shown), -1)); render(); } }, icon("back")),
+    h("h2", { text: longDate(fromKey(key)) }),
+    h("button", { class: "iconbtn", "aria-label": "Следующий день", style: "transform:scaleX(-1)", onclick: () => { shown = dayKey(addDays(fromKey(shown), 1)); render(); } }, icon("back"))));
+  inputCard(page);
+  const f = focusState().timer;
+  if (f && f.endAt){
+    const left = Math.max(0, f.endAt - Date.now());
+    page.append(h("div", { class: "banner acc" }, h("b", { text: (left ? "Фокус: " + Math.ceil(left / 6e4) + " мин осталось" : "Фокус закончен") + " · «" + f.task + "»" }),
+      h("div", { class: "acts" }, h("a", { class: "btn sm primary", href: "focus.html", text: "Открыть таймер" }), h("button", { class: "btn sm ghost", text: left ? "Остановить" : "Записать", onclick: stopFocus }))));
+  }
+  if (key === todayKey()){
+    const od = overdue();
+    if (od.length){
+      page.append(h("div", { class: "banner" }, h("b", { text: "С прошлых дней осталось " + od.length + ": " }), od.slice(0, 3).map(t => t.title).join(", ") + (od.length > 3 ? "…" : ""),
+        h("div", { class: "acts" }, h("button", { class: "btn sm primary", text: "Всё на сегодня", onclick: () => { const was = od.map(t => [t, t.day]); od.forEach(t => t.day = todayKey()); save(); render(); toast("Перенесено на сегодня: " + od.length, () => { was.forEach(([t, d]) => t.day = d); save(); render(); }); } }),
+          h("button", { class: "btn sm ghost", text: "Разобрать по одной", onclick: () => sortOverdue(od) }))));
+    }
+    if (new Date().getHours() >= 18 && list.length && data.summaryDay !== key)
+      page.append(h("div", { class: "banner acc" }, h("b", { text: "Вечер — подведём итог?" }), h("div", { class: "small muted", text: "Что сделано, что перенести на завтра — и пара слов о дне в дневник." }),
+        h("div", { class: "acts" }, h("button", { class: "btn sm primary", text: "Итог дня", onclick: eveningForm }))));
+    fitCard(page, list, key);
+  }
+  if (!list.length && !(key === todayKey() && overdue().length)) { page.append(h("div", { class: "card" }, emptyState(key === todayKey() ? "На сегодня задач нет" : "На этот день задач нет", "Напиши задачу обычными словами — Today сам поймёт день, время и оценку."))); return; }
+  const undone = list.filter(t => !doneOn(t, key));
+  const first = undone.filter(t => t.important && t.urgent), imp = undone.filter(t => t.important && !t.urgent), rest = undone.filter(t => !t.important);
+  const sec = (title, items, cls) => { if (!items.length) return; page.append(h("div", { class: "dayhead " + (cls || "") }, h("span", { text: title + " · " + items.length }))); page.append(h("div", { class: "card tight list" }, items.sort(byTime).map(t => taskRow(t, key)))); };
+  sec("Сначала это · важно и срочно", first, "bad"); sec("Важно", imp); sec(first.length || imp.length ? "Остальное" : "Задачи", rest);
+  const dn = list.filter(t => doneOn(t, key)); if (dn.length) sec("Сделано", dn);
+}
+const byTime = (a, b) => (a.time || "99") < (b.time || "99") ? -1 : (a.time || "99") > (b.time || "99") ? 1 : (b.urgent - a.urgent);
+function taskRow(t, key){
+  const d = doneOn(t, key), stepsDone = (t.steps || []).filter(s => s.done).length;
+  const sub = h("div", { class: "sub" });
+  if (t.time) sub.append(h("span", { text: "🕑 " + t.time }));
+  if (t.urgent) sub.append(h("span", { class: "bad", text: "срочно" }));
+  if (t.important) sub.append(h("span", { class: "acc", text: "важно" }));
+  if (t.est) sub.append(h("span", { text: "~" + mins(t.est) + (t.focus ? ", в фокусе " + mins(t.focus) : "") }));
+  if (isRepeat(t)) sub.append(h("span", { text: "↻ " + repeatText(t.repeat) + streakText(t) }));
+  if ((t.steps || []).length) sub.append(h("span", { text: "шаги " + stepsDone + "/" + t.steps.length }));
+  if (t.day && t.day < todayKey() && !t.done) sub.append(h("span", { class: "bad", text: "с " + whenWord(fromKey(t.day)) }));
+  if (t.from) sub.append(h("span", { text: "из " + t.from }));
+  const row = h("div", { class: "item" + (d ? " done" : "") },
+    checkBtn(d, () => { setDone(t, key, !d); if (!d) chimeSoft(); render(); if (!d) toast("Готово: «" + t.title + "»", () => { setDone(t, key, false); render(); }); }, t.urgent && t.important && !d ? "urgent" : ""),
+    h("button", { class: "grow", style: "text-align:left", onclick: () => editForm(t) }, h("b", { text: t.title }), sub),
+    !d ? h("button", { class: "iconbtn", "aria-label": "Фокус на задаче", onclick: () => startFocus(t) }, icon("play")) : null,
+    h("button", { class: "more", "aria-label": "Ещё", text: "⋯", onclick: () => taskMenu(t, key) }));
+  return row;
+}
+function chimeSoft(){ try { navigator.vibrate && navigator.vibrate(30); } catch (e) {} }
+function streakText(t){ let n = 0, d = new Date(); if (!(t.doneDays || []).includes(dayKey(d))) d = addDays(d, -1);
+  for (let i = 0; i < 400; i++){ const k = dayKey(d); if (t.repeat.days.includes(wd(d))) { if ((t.doneDays || []).includes(k)) n++; else break; } d = addDays(d, -1); if (k < createdKey(t)) break; }
+  return n >= 2 ? " · 🔥 " + n : ""; }
+function fitCard(page, list, key){
+  const left = list.filter(t => !doneOn(t, key)), need = left.reduce((a, t) => a + Math.max(0, (t.est || 0) - (t.focus || 0)), 0);
+  const end = new Date(); end.setHours(data.workEnd || 22, 0, 0, 0); const have = Math.max(0, Math.round((end - new Date()) / 6e4));
+  const noEst = left.filter(t => !t.est).length;
+  if (!left.length) return;
+  const over = need > have, pct = have ? clamp(need / have * 100, 3, 100) : 100;
+  page.append(h("div", { class: "card stack", style: "gap:8px" }, h("div", { class: "between" }, h("h2", { text: "Влезает ли день" }), h("span", { class: "pill " + (over ? "bad" : "good"), text: over ? "не влезает" : "влезает" })),
+    h("div", { class: "meter" }, h("i", { class: over ? "bad" : need / Math.max(1, have) > 0.8 ? "warn" : "", style: "width:" + pct + "%" })),
+    h("div", { class: "small muted", text: (need ? "Задачам нужно " + mins(need) + ", до " + (data.workEnd || 22) + ":00 осталось " + mins(have) + "." : "Добавь оценки («15 мин», «1 ч») — Today посчитает, влезает ли день.") + (noEst && need ? " Без оценки: " + noEst + "." : "") })));
+}
+function sortOverdue(od){
+  sheet("Хвосты с прошлых дней", (body, close) => {
+    const list = h("div", { class: "list" }); body.append(list);
+    const draw = () => { list.innerHTML = ""; od.filter(t => !t.done && t.day < todayKey()).forEach(t => list.append(h("div", { class: "item" }, h("div", { class: "grow" }, h("b", { text: t.title }), h("div", { class: "sub", text: "было на " + whenWord(fromKey(t.day)) })),
+      h("button", { class: "btn sm primary", text: "Сегодня", onclick: () => { t.day = todayKey(); save(); draw(); render(); } }),
+      h("button", { class: "btn sm ghost", text: "Завтра", onclick: () => { t.day = dayKey(addDays(new Date(), 1)); save(); draw(); render(); } }),
+      h("button", { class: "more", text: "✓", "aria-label": "Уже сделано", onclick: () => { setDone(t, todayKey(), true); draw(); render(); } }))));
+      if (!list.children.length) list.append(emptyState("Всё разобрано", "")); };
+    draw();
+  });
+}
+function taskMenu(t, key){
+  const tomorrow = dayKey(addDays(new Date(), 1));
+  menu(t.title, [
+    !isRepeat(t) && t.day !== tomorrow ? { text: "На завтра", icon: "arrow", on: () => { t.day = tomorrow; save(); render(); toast("Перенесено на завтра"); } } : null,
+    isRepeat(t) ? { text: "Пропустить сегодня", icon: "arrow", on: () => { t.skip = (t.skip || []).concat(key); save(); render(); } } : null,
+    { text: t.important ? "Не важно" : "Важно", icon: "star", on: () => { t.important = !t.important; save(); render(); } },
+    { text: t.urgent ? "Не срочно" : "Срочно", icon: "flame", on: () => { t.urgent = !t.urgent; save(); render(); } },
+    { text: "Фокус на 25 мин", icon: "focus", on: () => startFocus(t) },
+    { text: "Напомнить…", icon: "bell", on: () => remindForm(t) },
+    { text: "Изменить", icon: "edit", on: () => editForm(t) },
+    { text: "Удалить", icon: "trash", bad: true, on: () => { const i = data.tasks.indexOf(t); data.tasks.splice(i, 1); save(); render(); toast("Удалено", () => { data.tasks.splice(i, 0, t); save(); render(); }); } }]);
+}
+function remindForm(t){
+  let at;
+  sheet("Напомнить о задаче", body => {
+    const d = new Date(); d.setMinutes(0, 0, 0); d.setHours(d.getHours() + 1);
+    at = field(body, "Когда", toLocalInput(t.time && t.day ? new Date(t.day + "T" + t.time) : d), "", { type: "datetime-local" });
+    body.append(h("p", { class: "hint", text: IS_ANDROID_APP ? "Телефон напомнит, даже если Orbit закрыт." : "Напоминание придёт, пока Orbit открыт. Чтобы телефон напомнил всегда — после сохранения нажми «В календарь телефона» в Remind." }));
+  }, () => { const d = fromLocalInput(at.value); if (!d) return "Выбери дату и время."; addReminder(t.title, d, null); toast("Напомню " + whenWord(d) + " в " + timeStr(d)); return null; }, { saveText: "Напомнить" });
+}
+function editForm(t){
+  let title, day, est, steps = (t.steps || []).map(s => Object.assign({}, s)), rep = t.repeat ? t.repeat.days.slice() : [], imp = t.important, urg = t.urgent, time, note;
+  sheet("Задача", body => {
+    title = field(body, "Что сделать", t.title, "");
+    const row = h("div", { class: "row" }); body.append(row);
+    const c1 = h("div", { class: "grow" }), c2 = h("div", { style: "width:120px" }); row.append(c1, c2);
+    day = field(c1, "День", t.day || "", "", { type: "date" }); time = field(c2, "Время", t.time || "", "", { type: "time" });
+    est = field(body, "Оценка, минут", t.est || "", "например 30", { inputmode: "numeric" });
+    toggle(body, "Важность", ["Обычная", "Важно", "Срочно", "Оба"], imp && urg ? 3 : urg ? 2 : imp ? 1 : 0, i => { imp = i === 1 || i === 3; urg = i >= 2; });
+    dayChips(body, "Повторять по дням (пусто — один раз)", rep, d => rep = d);
+    body.append(h("label", { text: "Шаги" }));
+    const sl = h("div", { class: "list" }); body.append(sl);
+    const draw = () => { sl.innerHTML = ""; steps.forEach((s, i) => sl.append(h("div", { class: "item", style: "padding:6px 0" }, checkBtn(s.done, () => { s.done = !s.done; draw(); }), h("input", { class: "field", value: s.t, oninput: e => s.t = e.target.value }), h("button", { class: "more", type: "button", text: "×", "aria-label": "Убрать шаг", onclick: () => { steps.splice(i, 1); draw(); } })))); };
+    draw();
+    const ns = h("input", { class: "field", placeholder: "+ шаг, Enter", onkeydown: e => { if (e.key === "Enter"){ e.preventDefault(); if (ns.value.trim()){ steps.push({ t: ns.value.trim(), done: false }); ns.value = ""; draw(); } } } }); body.append(ns);
+    note = area(body, "Заметка", t.note || "", "подробности, ссылки", 3);
+  }, () => {
+    if (!title.value.trim()) return "Напиши, что сделать.";
+    t.title = title.value.trim(); t.est = Math.max(0, parseInt(est.value, 10) || 0); t.important = imp; t.urgent = urg; t.time = time.value || "";
+    t.steps = steps.filter(s => s.t.trim()); t.note = note.value.trim();
+    if (rep.length){ t.repeat = { kind: rep.length === 7 ? "daily" : "weekly", days: rep }; t.day = null; } else { t.repeat = null; t.day = day.value || shown; }
+    save(); render(); return null;
+  }, { onDelete: () => { const i = data.tasks.indexOf(t); data.tasks.splice(i, 1); save(); render(); toast("Удалено", () => { data.tasks.splice(i, 0, t); save(); render(); }); } });
+}
+function eveningForm(){
+  const key = todayKey(), list = dayTasks(key), done = list.filter(t => doneOn(t, key)), left = list.filter(t => !doneOn(t, key) && !isRepeat(t));
+  const move = new Set(left.map(t => t.id)); let words;
+  sheet("Итог дня", body => {
+    body.append(h("p", { class: "muted", style: "margin:0 0 6px", text: "Сделано " + done.length + " из " + list.length + (done.length ? ": " + done.map(t => t.title).join(", ") : "") + "." }));
+    if (left.length){ body.append(h("label", { text: "Перенести на завтра" }));
+      left.forEach(t => { const b = checkBtn(true, () => { move.has(t.id) ? move.delete(t.id) : move.add(t.id); b.classList.toggle("on"); }); body.append(h("div", { class: "item" }, b, h("div", { class: "grow" }, h("b", { text: t.title })))); }); }
+    words = area(body, "Пара слов о дне (уйдёт в Diary)", "", "что получилось, что было трудно", 3);
+  }, () => {
+    const tm = dayKey(addDays(new Date(), 1)); left.forEach(t => { if (move.has(t.id)) t.day = tm; });
+    data.summaryDay = key; save();
+    const text = "Итог дня: сделано " + done.length + " из " + list.length + "." + (done.length ? "\nСделано: " + done.map(t => t.title).join(", ") + "." : "") + (words.value.trim() ? "\n" + words.value.trim() : "");
+    const inbox = store.load("diaryInbox", { items: [] }); inbox.items.push({ day: key, text, from: "Today" }); store.save("diaryInbox", inbox);
+    toast("Итог записан" + (move.size ? ", перенесено: " + move.size : "") + " — откроется в Diary"); render(); return null;
+  }, { saveText: "Сохранить итог" });
+}
+
+/* ───────── the matrix ───────── */
+function renderMatrix(page){
+  const key = todayKey(), all = data.tasks.filter(t => (onDay(t, key) || (!isRepeat(t) && !t.done && t.day && t.day < key)) && !doneOn(t, key));
+  page.append(h("p", { class: "small muted", style: "margin:0", text: "Нажми на задачу, чтобы переложить её в другой квадрат." }));
+  const quads = [["Важно и срочно", "сделать сейчас", t => t.important && t.urgent, "bad"], ["Важно, не срочно", "запланировать", t => t.important && !t.urgent, "acc"], ["Срочно, не важно", "сделать быстро или отдать", t => !t.important && t.urgent, "warn"], ["Не важно и не срочно", "можно позже", t => !t.important && !t.urgent, ""]];
+  quads.forEach(([title, hint, test, cls]) => {
+    const items = all.filter(test);
+    page.append(h("div", { class: "card tight" }, h("div", { class: "between" }, h("h2", { class: cls, text: title }), h("span", { class: "pill", text: items.length })), h("div", { class: "hint", text: hint }),
+      h("div", { class: "list" }, items.length ? items.map(t => h("div", { class: "item" }, checkBtn(false, () => { setDone(t, key, true); render(); }), h("button", { class: "grow", style: "text-align:left", onclick: () => moveMenu(t) }, h("b", { text: t.title }))))
+        : h("div", { class: "hint", style: "padding:8px 0", text: "пусто" }))));
+  });
+}
+function moveMenu(t){
+  const set = (i, u) => () => { t.important = i; t.urgent = u; save(); render(); };
+  menu("Куда переложить «" + t.title + "»", [{ text: "Важно и срочно", icon: "flame", on: set(true, true) }, { text: "Важно, не срочно", icon: "star", on: set(true, false) }, { text: "Срочно, не важно", icon: "clock", on: set(false, true) }, { text: "Не важно и не срочно", icon: "list", on: set(false, false) }, { text: "Изменить задачу", icon: "edit", on: () => editForm(t) }]);
+}
+
+/* ───────── statistics ───────── */
+function renderStats(page){
+  const days = [...Array(7)].map((_, i) => addDays(new Date(), i - 6));
+  const counts = days.map(d => { const k = dayKey(d); return data.tasks.filter(t => isRepeat(t) ? (t.doneDays || []).includes(k) : t.done === k).length; });
+  const max = Math.max(1, ...counts), total = counts.reduce((a, b) => a + b, 0);
+  let streak = 0; for (let i = 0; i < 365; i++){ const k = dayKey(addDays(new Date(), -i)); const n = data.tasks.filter(t => isRepeat(t) ? (t.doneDays || []).includes(k) : t.done === k).length; if (n) streak++; else if (i > 0) break; }
+  page.append(h("div", { class: "card" }, h("div", { class: "between" }, h("h2", { text: "Неделя" }), h("span", { class: "pill good", text: "серия " + streak + " " + plural(streak, "день", "дня", "дней") })),
+    h("div", { class: "bars", style: "margin-top:12px" }, days.map((d, i) => h("div", null, h("span", { class: "num", text: counts[i] || "" }), h("i", { class: i === 6 ? "today" : "", style: "height:" + Math.max(3, counts[i] / max * 70) + "px" }), h("span", { text: WD_SHORT[wd(d) - 1] })))),
+    h("p", { class: "small muted", style: "margin:10px 0 0", text: "За 7 дней сделано " + total + " " + plural(total, "задача", "задачи", "задач") + "." })));
+  const est = data.tasks.filter(t => t.done && t.est && t.focus);
+  let acc = "Отмечай время в фокусе (▶ у задачи) — Today покажет, насколько точны твои оценки.";
+  if (est.length >= 2){ const r = est.reduce((a, t) => a + t.focus, 0) / est.reduce((a, t) => a + t.est, 0);
+    acc = r <= 1.1 ? "Оценки точные: на задачи уходит столько, сколько ты планируешь." : r <= 1.35 ? "Почти точно: задачи занимают примерно на " + Math.round((r - 1) * 100) + "% дольше." : "Задачи занимают в " + r.toFixed(1).replace(".", ",") + " раза дольше оценки — закладывай запас."; }
+  page.append(h("div", { class: "card" }, h("h2", { text: "Точность оценок" }), h("p", { class: "small muted", style: "margin:8px 0 0", text: acc })));
+  const reps = data.tasks.filter(isRepeat);
+  if (reps.length) page.append(h("div", { class: "card" }, h("h2", { text: "Повторяющиеся" }), h("div", { class: "list" }, reps.map(t => h("div", { class: "item" }, h("div", { class: "grow" }, h("b", { text: t.title }), h("div", { class: "sub", text: repeatText(t.repeat) + streakText(t) })), h("span", { class: "pill", text: (t.doneDays || []).length + " раз" }))))));
+}
+function settingsForm(){
+  let end;
+  sheet("Настройки Today", body => {
+    end = field(body, "Рабочий день заканчивается в (час)", data.workEnd || 22, "22", { inputmode: "numeric" });
+    body.append(h("p", { class: "hint", text: "До этого часа Today считает, влезают ли задачи в день." }));
+    const doneOld = data.tasks.filter(t => !isRepeat(t) && t.done && t.done < dayKey(addDays(new Date(), -30))).length;
+    if (doneOld) body.append(h("button", { class: "btn ghost", type: "button", style: "margin-top:12px;width:100%", text: "Убрать сделанное старше месяца (" + doneOld + ")", onclick: () => { data.tasks = data.tasks.filter(t => isRepeat(t) || !t.done || t.done >= dayKey(addDays(new Date(), -30))); save(); render(); toast("Убрано"); } }));
+  }, () => { const v = parseInt(end.value, 10); if (!(v >= 12 && v <= 24)) return "Час от 12 до 24."; data.workEnd = v; save(); render(); return null; });
+}
+render();
+setInterval(() => { if (!openSheets.length && document.activeElement !== entry && focusState().timer) render(); }, 30000);
+if (location.hash === "#add") setTimeout(() => entry && entry.focus(), 200);
+</script></body></html>

@@ -1,0 +1,139 @@
+<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#0B0E1E">
+<title>Remind · Orbit</title><link rel="manifest" href="manifest.webmanifest"><link rel="apple-touch-icon" href="apple-touch-icon.png"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><meta name="apple-mobile-web-app-title" content="Orbit">
+<link rel="stylesheet" href="kit.css"><script src="kit.js"></script></head><body><div class="app" id="app"></div>
+<script>
+/* Remind: reminders in plain words — «завтра в 9 позвонить маме», «по будням в 8:30 витамины», «через 20 минут духовка». */
+let data = remindData(), view = "list", calMonth = new Date(), calDay = null;
+const save = () => { store.save("remind", data); syncAlarms(); };
+const nextOf = r => r.repeat ? nextRepeat(r.at, r.repeat, new Date(Math.max(Date.now() - 6e4 * 5, r.start || 0))) : new Date(r.at);
+const app = $("app");
+const head = header({ title: "Remind", app: "remind", sub: "напоминания", actions: [{ icon: "bell", label: "Как Remind напоминает", on: howForm }] });
+let entry, preview;
+
+function render(){
+  app.innerHTML = ""; app.append(head);
+  const open = data.items.filter(r => !r.done);
+  head.setSub(open.length ? open.length + " " + plural(open.length, "напоминание", "напоминания", "напоминаний") : "напоминания");
+  const page = h("div", { class: "stack" }); app.append(page);
+  if (view === "list") renderList(page); else if (view === "month") renderMonth(page); else renderSeries(page);
+  app.append(tabbar([{ id: "list", icon: "bell", text: "Список" }, { id: "month", icon: "calendar", text: "Месяц" }, { id: "series", icon: "repeat", text: "Серии" }], view, v => { view = v; render(); scrollTo(0, 0); }));
+}
+function inputCard(page){
+  entry = h("input", { class: "field", placeholder: "«завтра в 9 позвонить маме»", enterkeyhint: "done", "aria-label": "Новое напоминание", oninput: showPreview });
+  preview = h("div", { class: "preview" });
+  page.append(h("div", { class: "card stack", style: "gap:10px" }, h("form", { class: "entry", onsubmit: e => { e.preventDefault(); add(); } }, entry, h("button", { class: "btn primary", type: "submit", text: "Добавить" })), preview,
+    h("div", { class: "chips scroll" }, ["завтра в 9 позвонить маме", "каждую пятницу в 18:00 спортзал", "через 20 минут выключить духовку", "по будням в 8:30 витамины", "12 марта день рождения Алишера"].map(x => h("button", { class: "chip", type: "button", text: x, onclick: () => { entry.value = x; showPreview(); entry.focus(); } })))));
+}
+function showPreview(){
+  preview.innerHTML = ""; const v = entry.value.trim(); if (!v) return;
+  const w = parseWhen(v);
+  preview.append(h("span", { class: "muted", text: "Понял так:" }), h("span", { class: "chip", text: w.rest || "…" }),
+    w.date ? h("span", { class: "chip", text: (w.repeat ? repeatText(w.repeat) + ", " : "") + (w.repeat ? "в " + timeStr(w.date) : whenWord(w.date) + (w.time ? " в " + timeStr(w.date) : " в 9:00")) }) : h("span", { class: "pill warn", text: "когда? например «завтра в 9»" }));
+}
+function add(){
+  const v = entry.value.trim(); if (!v) return;
+  const w = parseWhen(v);
+  if (!w.date){ toast("Не понял, когда напомнить. Например: «завтра в 9 …»"); return; }
+  if (!w.rest){ toast("О чём напомнить?"); return; }
+  let d = w.date; if (!w.time) { d = new Date(d); d.setHours(9, 0, 0, 0); }
+  const r = addReminder(w.rest, d, w.repeat); data = remindData(); entry.value = "";
+  toast("Напомню " + (w.repeat ? repeatText(w.repeat) + " в " + timeStr(d) : whenWord(d) + " в " + timeStr(d)), () => { data.items = data.items.filter(x => x.id !== r.id); save(); render(); });
+  render();
+}
+function statusBanner(page){
+  if (IS_ANDROID_APP) return;
+  const notif = window.Notification && Notification.permission;
+  page.append(h("div", { class: "banner acc small" }, "Напоминания приходят, пока Orbit открыт. Чтобы телефон напомнил всегда — нажми ", h("b", { text: "📅" }), " у напоминания: оно добавится в календарь телефона.",
+    notif === "default" ? h("div", { class: "acts" }, h("button", { class: "btn sm ghost", text: "Разрешить уведомления", onclick: async () => { await askNotifications(); render(); } })) : null));
+}
+function renderList(page){
+  inputCard(page); statusBanner(page);
+  const now = new Date(), tEnd = addDays(startOfDay(now), 1), tmEnd = addDays(tEnd, 1);
+  const open = data.items.filter(r => !r.done).map(r => ({ r, at: nextOf(r) })).sort((a, b) => a.at - b.at);
+  const missed = open.filter(x => !x.r.repeat && x.at < now), today = open.filter(x => x.at >= now && x.at < tEnd), tom = open.filter(x => x.at >= tEnd && x.at < tmEnd), later = open.filter(x => x.at >= tmEnd);
+  if (!open.length) page.append(h("div", { class: "card" }, emptyState("Напоминаний нет", "Напиши обычными словами, о чём и когда напомнить.")));
+  const sec = (title, list, cls) => { if (!list.length) return; page.append(h("div", { class: "dayhead " + (cls || "") }, h("span", { text: title + " · " + list.length }))); page.append(h("div", { class: "card tight list" }, list.map(x => row(x.r, x.at)))); };
+  sec("Пропущено", missed, "bad"); sec("Сегодня", today); sec("Завтра", tom); sec("Позже", later);
+  const done = data.items.filter(r => r.done).sort((a, b) => (b.doneAt || 0) - (a.doneAt || 0)).slice(0, 8);
+  if (done.length){ page.append(h("div", { class: "dayhead" }, h("span", { text: "Сделано" }), h("button", { class: "tiny acc", text: "очистить", onclick: () => { const was = data.items.slice(); data.items = data.items.filter(r => !r.done); save(); render(); toast("Сделанные убраны", () => { data.items = was; save(); render(); }); } })));
+    page.append(h("div", { class: "card tight list" }, done.map(r => h("div", { class: "item done" }, checkBtn(true, () => { r.done = false; save(); render(); }), h("div", { class: "grow" }, h("b", { text: r.title }), h("div", { class: "sub", text: "сделано " + whenWord(new Date(r.doneAt || r.at)) })))))); }
+}
+function row(r, at){
+  const late = !r.repeat && at < new Date();
+  const sub = h("div", { class: "sub" }, h("span", { class: late ? "bad" : "", text: (late ? "было " : "") + whenWord(at) + " в " + timeStr(at) }));
+  if (r.repeat) sub.append(h("span", { text: "↻ " + repeatText(r.repeat) }));
+  const st = streak(r); if (st >= 2) sub.append(h("span", { class: "good", text: "серия " + st }));
+  return h("div", { class: "item" }, checkBtn(false, () => done(r, at)),
+    h("button", { class: "grow", style: "text-align:left", onclick: () => editForm(r) }, h("b", { text: r.title }), sub),
+    h("button", { class: "iconbtn", "aria-label": "В календарь телефона", title: "В календарь телефона", onclick: () => { addToPhoneCalendar(r.title, at, 15, 0, r.repeat); toast("Открываю календарь телефона…"); } }, icon("calplus")),
+    h("button", { class: "more", text: "⋯", "aria-label": "Ещё", onclick: () => rowMenu(r, at) }));
+}
+function done(r, at){
+  if (r.repeat){ const k = dayKey(at); r.series = (r.series || []).filter(x => x !== k).concat(k); r.start = at.getTime() + 6e4; save(); render(); toast("Отмечено · следующее " + whenWord(nextOf(r)) + " в " + timeStr(nextOf(r)), () => { r.series = r.series.filter(x => x !== k); r.start = Date.now() - 6e4; save(); render(); }); }
+  else { r.done = true; r.doneAt = Date.now(); save(); render(); toast("Готово: «" + r.title + "»", () => { r.done = false; save(); render(); }); }
+}
+function streak(r){ if (!r.repeat) return 0; const s = new Set(r.series || []); let n = 0, d = addDays(new Date(), s.has(todayKey()) ? 0 : -1);
+  for (let i = 0; i < 400; i++){ if (r.repeat.days.includes(wd(d))) { if (s.has(dayKey(d))) n++; else break; } d = addDays(d, -1); } return n; }
+function snooze(r, at, ms){
+  const t = new Date(Math.max(Date.now(), at.getTime()) + ms);
+  if (r.repeat) { addReminder(r.title, t, null); data = remindData(); }
+  else { r.at = t.getTime(); save(); }
+  render(); toast("Напомню " + whenWord(t) + " в " + timeStr(t));
+}
+function rowMenu(r, at){
+  const tm = new Date(at); tm.setDate(tm.getDate() + 1); if (tm < new Date()) { tm.setTime(Date.now()); tm.setDate(tm.getDate() + 1); tm.setHours(9, 0, 0, 0); }
+  menu(r.title, [{ text: "Через 10 минут", icon: "clock", on: () => snooze(r, new Date(), 10 * 6e4) }, { text: "Через час", icon: "clock", on: () => snooze(r, new Date(), 36e5) },
+    { text: "Завтра в это же время", icon: "arrow", on: () => snooze(r, tm, 0) }, { text: "В календарь телефона", icon: "calplus", on: () => addToPhoneCalendar(r.title, at, 15, 0, r.repeat) },
+    { text: "Задачей в Today", icon: "today", on: () => { addTodayTask(r.title, { day: dayKey(at), time: timeStr(at), from: "Remind" }); toast("Задача добавлена в Today"); } },
+    { text: "Изменить", icon: "edit", on: () => editForm(r) }, { text: "Удалить", icon: "trash", bad: true, on: () => remove(r) }]);
+}
+function remove(r){ const i = data.items.indexOf(r); data.items.splice(i, 1); save(); render(); toast("Удалено", () => { data.items.splice(i, 0, r); save(); render(); }); }
+function editForm(r){
+  let title, at, days = r.repeat ? r.repeat.days.slice() : [];
+  sheet("Напоминание", body => {
+    title = field(body, "О чём", r.title, "");
+    at = field(body, days.length ? "Первый раз (время повтора)" : "Когда", toLocalInput(nextOf(r)), "", { type: "datetime-local" });
+    dayChips(body, "Повторять по дням (пусто — один раз)", days, d => days = d);
+  }, () => {
+    const d = fromLocalInput(at.value); if (!title.value.trim()) return "О чём напомнить?"; if (!d) return "Выбери дату и время.";
+    r.title = title.value.trim(); r.at = d.getTime(); r.repeat = days.length ? { kind: days.length === 7 ? "daily" : "weekly", days } : null; r.start = Math.min(Date.now(), d.getTime()) - 6e4; r.done = false;
+    save(); render(); return null;
+  }, { onDelete: () => remove(r) });
+}
+function renderMonth(page){
+  const y = calMonth.getFullYear(), m = calMonth.getMonth(), first = new Date(y, m, 1), start = addDays(first, -(wd(first) - 1));
+  const from = start, to = addDays(start, 42), dots = {};
+  data.items.filter(r => !r.done).forEach(r => occurrences(r, from, to).forEach(d => { const k = dayKey(d); (dots[k] = dots[k] || []).push(r.repeat ? "var(--accent2)" : "var(--accent)"); }));
+  const grid = h("div", { class: "cal" }, WD_SHORT.map(w => h("div", { class: "wd", text: w })));
+  for (let i = 0; i < 42; i++){ const d = addDays(start, i), k = dayKey(d);
+    grid.append(h("button", { class: (d.getMonth() !== m ? "out " : "") + (k === todayKey() ? "today " : "") + (calDay === k ? "sel" : ""), onclick: () => { calDay = k; render(); } }, h("span", { text: d.getDate() }), h("div", { class: "dots" }, (dots[k] || []).slice(0, 3).map(c => h("i", { style: "background:" + c }))))); }
+  page.append(h("div", { class: "card" }, h("div", { class: "between", style: "margin-bottom:8px" }, h("button", { class: "iconbtn", "aria-label": "Прошлый месяц", onclick: () => { calMonth = new Date(y, m - 1, 1); render(); } }, icon("back")), h("h2", { text: MONTHS[m] + " " + y }), h("button", { class: "iconbtn", style: "transform:scaleX(-1)", "aria-label": "Следующий месяц", onclick: () => { calMonth = new Date(y, m + 1, 1); render(); } }, icon("back"))), grid,
+    h("div", { class: "row small muted", style: "margin-top:8px;gap:14px" }, h("span", null, h("i", { style: "display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--accent);margin-right:5px" }), "разовые"), h("span", null, h("i", { style: "display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--accent2);margin-right:5px" }), "повторы"))));
+  const k = calDay || todayKey(), d0 = fromKey(k), list = [];
+  data.items.filter(r => !r.done).forEach(r => occurrences(r, d0, addDays(d0, 1)).forEach(d => list.push({ r, at: d })));
+  list.sort((a, b) => a.at - b.at);
+  page.append(h("div", { class: "dayhead" }, h("span", { text: whenWord(d0) + " · " + list.length })));
+  page.append(h("div", { class: "card tight list" }, list.length ? list.map(x => row(x.r, x.at)) : emptyState("В этот день пусто", "")));
+}
+function renderSeries(page){
+  const reps = data.items.filter(r => r.repeat && !r.done);
+  page.append(h("p", { class: "small muted", style: "margin:0", text: "Повторяющиеся напоминания — это привычки. Отмечай «готово» — растёт серия." }));
+  if (!reps.length) { page.append(h("div", { class: "card" }, emptyState("Повторов пока нет", "Например: «каждый день в 20:00 английский» или «по будням в 8:30 витамины»."))); return; }
+  reps.forEach(r => {
+    const s = new Set(r.series || []), cells = []; let d = new Date(), n = 0;
+    for (let i = 0; i < 60 && n < 14; i++){ if (r.repeat.days.includes(wd(d))) { cells.unshift(s.has(dayKey(d))); n++; } d = addDays(d, -1); }
+    page.append(h("div", { class: "card tight" }, h("div", { class: "between" }, h("div", { class: "grow" }, h("b", { text: r.title }), h("div", { class: "tiny muted", text: repeatText(r.repeat) + " в " + timeStr(new Date(r.at)) })), h("div", { style: "text-align:right" }, h("div", { class: "big", style: "font-size:24px", text: streak(r) }), h("div", { class: "tiny muted", text: "подряд" }))),
+      h("div", { class: "row", style: "gap:4px;margin-top:10px" }, cells.map(c => h("i", { style: "flex:1;height:10px;border-radius:3px;background:" + (c ? "var(--good)" : "var(--surface2)") })))));
+  });
+}
+function howForm(){
+  sheet("Как Remind напоминает", body => {
+    body.append(h("p", { class: "muted", style: "margin:0 0 10px", text: IS_ANDROID_APP ? "В приложении для Android напоминания ставятся в систему телефона: они звонят, даже если Orbit закрыт. Если уведомлений нет — разреши их Orbit в настройках телефона." :
+      "Пока Orbit открыт (даже в фоне на ПК-браузере), Remind звенит и показывает уведомление. На iPhone веб-приложения не могут будить телефон сами, поэтому для важного нажми 📅 — напоминание попадёт в календарь телефона, и iPhone напомнит в любом случае." }));
+    if (!IS_ANDROID_APP) body.append(h("button", { class: "btn ghost", type: "button", style: "width:100%", text: "Разрешить уведомления", onclick: async () => { const okk = await askNotifications(); toast(okk ? "Уведомления разрешены" : "Телефон не разрешил уведомления"); } }));
+    body.append(h("button", { class: "btn ghost", type: "button", style: "width:100%;margin-top:8px", text: "Проверить звук", onclick: () => chime() }));
+  });
+}
+render();
+setInterval(() => { if (!openSheets.length && document.activeElement !== entry) { data = remindData(); render(); } }, 60000);
+</script></body></html>

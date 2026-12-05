@@ -1,0 +1,235 @@
+<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#0B0E1E">
+<title>Goals · Orbit</title><link rel="manifest" href="manifest.webmanifest"><link rel="apple-touch-icon" href="apple-touch-icon.png"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><meta name="apple-mobile-web-app-title" content="Orbit">
+<link rel="stylesheet" href="kit.css"><script src="kit.js"></script>
+<style>
+.goal{display:block;width:100%;text-align:left;background:var(--surface);border:1px solid var(--line);border-radius:var(--r);padding:14px 16px;box-shadow:var(--shadow)}
+.goal b{font-family:var(--f-display);font-size:16px;display:block}
+.goal .meter{margin:10px 0 7px}
+.goal .meter i{background:var(--c,var(--accent))}
+.goal .meta{display:flex;justify-content:space-between;gap:8px;font-size:13px;color:var(--muted)}
+.ahead{color:var(--good)} .behind{color:var(--bad)}
+.week{display:flex;gap:5px;margin-top:6px}
+.week span{width:22px;height:22px;border-radius:7px;background:var(--surface2);display:grid;place-items:center;font-size:10px;color:var(--faint)}
+.week span.on{background:var(--good);color:#06281c}
+.week span.off{opacity:.35}
+.week span.now{outline:2px solid var(--accent);outline-offset:1px}
+.mgrid{display:grid;grid-template-columns:repeat(7,1fr);gap:5px;margin-top:8px}
+.mgrid span{aspect-ratio:1;border-radius:8px;background:var(--surface2);display:grid;place-items:center;font-size:12px;color:var(--muted)}
+.mgrid span.on{background:var(--good);color:#06281c;font-weight:700}
+.mgrid span.blank{background:none}
+.colors{display:flex;gap:10px}
+.colors button{width:30px;height:30px;border-radius:50%;border:2px solid var(--line)}
+.colors button[aria-pressed="true"]{box-shadow:0 0 0 3px var(--accent)}
+.trio{text-align:center;margin-top:4px} .trio b{font-size:24px} .trio span{font-size:12px;color:var(--muted)}
+.steprow{display:flex;align-items:center;gap:10px;padding:6px 0}
+.steprow .grow.done{text-decoration:line-through;color:var(--faint)}
+</style></head><body><div class="app" id="app"></div>
+<script>
+/* Goals: big goals (a number to reach or a list of steps) with the pace they need, and habits with streaks. */
+let data = store.load("goals", { goals: [], habits: [] }), view = "goals";
+const COLORS = ["#8C6EFF", "#2CCFEA", "#3DD3A0", "#F2B24C", "#FF6E8C"];
+const save = () => store.save("goals", data);
+const app = $("app");
+const head = header({ title: "Goals", app: "goals", actions: [{ icon: "plus", label: "Добавить", on: () => view === "goals" ? editGoal(null) : editHabit(null) }] });
+
+/* ── goals ── */
+const isSteps = g => !g.target;
+function progress(g){
+  if (isSteps(g)) { const n = (g.steps || []).length; return n ? g.steps.filter(s => s.done).length / n : 0; }
+  return clamp((g.current || 0) / g.target, 0, 1);
+}
+const isDone = g => progress(g) >= 1 && (isSteps(g) ? (g.steps || []).length > 0 : true);
+/* how the goal is doing against its deadline */
+function pace(g){
+  if (!g.deadline || isDone(g)) return null;
+  const end = fromKey(g.deadline), left = daysBetween(new Date(), end);
+  if (left < 0) return { cls: "behind", text: "срок прошёл " + dayTitle(end) };
+  const total = Math.max(1, daysBetween(new Date(g.created || Date.now()), end)), passed = total - left;
+  const expected = clamp(passed / total, 0, 1), p = progress(g);
+  const cls = p + 0.02 >= expected ? "ahead" : "behind";
+  if (!isSteps(g)) {
+    const rest = g.target - (g.current || 0), weeks = Math.max(left / 7, 1 / 7);
+    const per = rest / weeks;
+    const perText = left <= 7 ? "осталось " + fmt(rest) + " " + (g.unit || "") + " за " + left + " " + plural(left, "день", "дня", "дней") : "нужно ~" + fmt(per) + " " + (g.unit || "") + " в неделю";
+    return { cls, text: (cls === "ahead" ? "в графике · " : "отстаёшь · ") + perText.trim() };
+  }
+  return { cls, text: (cls === "ahead" ? "в графике" : "отстаёшь") + " · до " + dayTitle(end) };
+}
+const fmt = n => (Math.round(n * 10) / 10).toLocaleString("ru-RU");
+
+function render(){
+  app.innerHTML = ""; app.append(head);
+  const active = data.goals.filter(g => !isDone(g)), todayHabits = data.habits.filter(x => x.days.includes(wd(new Date())));
+  head.setSub(view === "goals" ? active.length + " " + plural(active.length, "цель", "цели", "целей") + " в работе" : todayHabits.filter(x => x.done.includes(todayKey())).length + " из " + todayHabits.length + " привычек сегодня");
+  const page = h("div", { class: "stack" }); app.append(page);
+  if (view === "goals") renderGoals(page); else renderHabits(page);
+  app.append(tabbar([{ id: "goals", icon: "goals", text: "Цели" }, { id: "habits", icon: "flame", text: "Привычки" }], view, v => { view = v; render(); scrollTo(0, 0); }));
+}
+function renderGoals(page){
+  if (!data.goals.length) { page.append(h("div", { class: "card" }, emptyState("Целей пока нет", "Нажми «+»: цель с числом («12 книг») или со списком шагов («запустить сайт»)."), h("button", { class: "btn primary", style: "width:100%;margin-top:12px", text: "Добавить цель", onclick: () => editGoal(null) }))); return; }
+  const active = data.goals.filter(g => !isDone(g)), done = data.goals.filter(isDone);
+  active.sort((a, b) => (a.deadline || "9999").localeCompare(b.deadline || "9999"));
+  active.forEach(g => page.append(goalCard(g)));
+  if (done.length) { page.append(h("div", { class: "lbl", text: "Достигнуто · " + done.length })); done.forEach(g => page.append(goalCard(g))); }
+}
+function goalCard(g){
+  const p = progress(g), pc = pace(g);
+  const right = isSteps(g) ? (g.steps || []).filter(s => s.done).length + " из " + (g.steps || []).length + " шагов" : fmt(g.current || 0) + " / " + fmt(g.target) + " " + (g.unit || "");
+  return h("button", { class: "goal", style: "--c:" + (g.color || "var(--accent)"), onclick: () => goalSheet(g) },
+    h("div", { class: "between" }, h("b", { text: (isDone(g) ? "🏆 " : "") + g.title }), h("span", { class: "num", style: "font-weight:700;color:" + (g.color || "var(--accent)"), text: Math.round(p * 100) + "%" })),
+    h("div", { class: "meter" }, h("i", { style: "width:" + (p * 100) + "%" })),
+    h("div", { class: "meta" }, h("span", { text: right }), pc ? h("span", { class: pc.cls, text: pc.text }) : g.deadline && !isDone(g) ? null : h("span", { text: isDone(g) ? "готово" : "без срока" })));
+}
+function goalSheet(g){
+  sheet(g.title, (body, close) => {
+    const p = progress(g), pc = pace(g);
+    body.append(h("div", { class: "meter", style: "--c:" + g.color }, h("i", { style: "width:" + p * 100 + "%;background:" + (g.color || "var(--accent)") })));
+    if (pc) body.append(h("p", { class: "small " + pc.cls, style: "margin:8px 0 0", text: pc.text }));
+    if (!isSteps(g)) {
+      body.append(h("div", { class: "big", style: "margin:14px 0 4px;text-align:center" }, fmt(g.current || 0), h("span", { class: "muted", style: "font-size:18px", text: " / " + fmt(g.target) + " " + (g.unit || "") })));
+      const step = g.target >= 200 ? 10 : 1;
+      body.append(h("div", { class: "row", style: "justify-content:center;gap:10px;margin:8px 0" },
+        h("button", { class: "btn ghost", type: "button", text: "−" + step, onclick: () => { bump(g, -step); close(); goalSheet(g); } }),
+        h("button", { class: "btn primary", type: "button", text: "+" + step, onclick: () => { bump(g, step); close(); goalSheet(g); } })));
+      const exact = field(body, "Точное значение", g.current || 0, "", { type: "number", inputmode: "decimal" });
+      exact.addEventListener("change", () => { const v = parseFloat(exact.value); if (!isNaN(v)) { setValue(g, v); close(); goalSheet(g); } });
+    } else {
+      body.append(h("label", { text: "Шаги" }));
+      const list = h("div"); body.append(list);
+      (g.steps || []).forEach((s, i) => list.append(h("div", { class: "steprow" }, checkBtn(s.done, () => { s.done = !s.done; afterChange(g); close(); goalSheet(g); }), h("div", { class: "grow" + (s.done ? " done" : ""), text: s.t }),
+        h("button", { class: "iconbtn", type: "button", "aria-label": "Убрать шаг", onclick: () => { g.steps.splice(i, 1); save(); close(); goalSheet(g); render(); } }, icon("close")))));
+      const add = h("input", { class: "field", placeholder: "Новый шаг и Enter", onkeydown: e => { if (e.key === "Enter") { e.preventDefault(); const t = add.value.trim(); if (!t) return; (g.steps = g.steps || []).push({ t, done: false }); save(); close(); goalSheet(g); render(); } } });
+      body.append(add);
+      const next = (g.steps || []).find(s => !s.done);
+      if (next) body.append(h("button", { class: "btn sm ghost", type: "button", style: "margin-top:10px", onclick: () => { addTodayTask(next.t, { from: "Goals", important: true }); toast("«" + next.t + "» — в Today"); } }, icon("today"), "Следующий шаг в Today"));
+    }
+    body.append(h("div", { class: "row wrap", style: "gap:8px;margin-top:14px" },
+      h("button", { class: "btn sm ghost", type: "button", onclick: () => { close(); editGoal(g); } }, icon("edit"), "Изменить"),
+      h("button", { class: "btn sm ghost", type: "button", onclick: () => { close(); const i = data.goals.indexOf(g); data.goals.splice(i, 1); save(); render(); toast("Цель удалена", () => { data.goals.splice(i, 0, g); save(); render(); }); } }, icon("trash"), "Удалить")));
+  }, null, { closeText: "Готово" });
+}
+function bump(g, d){ setValue(g, (g.current || 0) + d); }
+function setValue(g, v){ const was = isDone(g); g.current = Math.max(0, v); afterChange(g, was); }
+function afterChange(g, was){ save(); render(); if (!was && isDone(g)) { chime(2); toast("🏆 Цель достигнута: " + g.title); } }
+function editGoal(g){
+  const isNew = !g; g = g || { id: uid(), title: "", target: 0, current: 0, unit: "", deadline: "", color: COLORS[data.goals.length % COLORS.length], steps: [], created: Date.now() };
+  let title, kind = g.target || isNew ? 0 : 1, target, unit, current, deadline, color = g.color, stepsBox, numBox, stepsArea;
+  sheet(isNew ? "Новая цель" : "Изменить цель", body => {
+    title = field(body, "Цель", g.title, "Например: прочитать 12 книг");
+    toggle(body, "Как мерить", ["Числом", "Шагами"], kind, i => { kind = i; numBox.hidden = i === 1; stepsBox.hidden = i === 0; });
+    numBox = h("div"); body.append(numBox);
+    const r = h("div", { class: "row", style: "gap:10px" }); numBox.append(r);
+    const c1 = h("div", { class: "grow" }), c2 = h("div", { class: "grow" }), c3 = h("div", { class: "grow" }); r.append(c1, c2, c3);
+    current = field(c1, "Сейчас", g.current || 0, "", { type: "number", inputmode: "decimal" });
+    target = field(c2, "Цель", g.target || "", "12", { type: "number", inputmode: "decimal" });
+    unit = field(c3, "Чего", g.unit || "", "книг");
+    stepsBox = h("div"); body.append(stepsBox);
+    stepsArea = area(stepsBox, "Шаги — каждый с новой строки", (g.steps || []).map(s => s.t).join("\n"), "Выбрать домен\nСделать дизайн\nВыложить", 4);
+    numBox.hidden = kind === 1; stepsBox.hidden = kind === 0;
+    deadline = field(body, "Срок (можно без него)", g.deadline || "", "", { type: "date" });
+    title.addEventListener("change", () => { const n = parseFirstNumber(title.value); if (n && !target.value) { target.value = n.n; if (n.unit && !unit.value) unit.value = n.unit; } });
+    body.append(h("label", { text: "Цвет" }));
+    const cw = h("div", { class: "colors" }); COLORS.forEach(c => cw.append(h("button", { type: "button", "aria-label": "Цвет", "aria-pressed": String(c === color), style: "background:" + c, onclick: e => { color = c; cw.querySelectorAll("button").forEach(b => b.setAttribute("aria-pressed", String(b === e.currentTarget))); } }))); body.append(cw);
+  }, () => {
+    const t = title.value.trim(); if (!t) return "Напиши цель.";
+    if (kind === 0) {
+      const tg = parseFloat(target.value); if (!(tg > 0)) return "Сколько нужно? Впиши число в «Цель».";
+      Object.assign(g, { target: tg, current: Math.max(0, parseFloat(current.value) || 0), unit: unit.value.trim() });
+    } else {
+      const lines = stepsArea.value.split("\n").map(s => s.trim()).filter(Boolean); if (!lines.length) return "Добавь хотя бы один шаг.";
+      const old = g.steps || []; g.steps = lines.map(t => ({ t, done: !!(old.find(s => s.t === t) || {}).done })); g.target = 0; g.current = 0;
+    }
+    Object.assign(g, { title: t, deadline: deadline.value, color });
+    if (isNew) data.goals.push(g); save(); render(); return null;
+  }, { focus: isNew, saveText: isNew ? "Добавить" : "Сохранить" });
+}
+/* «прочитать 12 книг» → 12 книг */
+function parseFirstNumber(s){ const m = String(s).match(/(\d+(?:[.,]\d+)?)\s*([а-яёa-z]+)?/i); return m ? { n: parseFloat(m[1].replace(",", ".")), unit: m[2] || "" } : null; }
+
+/* ── habits ── */
+function streak(x){
+  let d = new Date(), n = 0;
+  if (!x.done.includes(dayKey(d))) d = addDays(d, -1);
+  for (let i = 0; i < 400; i++, d = addDays(d, -1)) {
+    if (!x.days.includes(wd(d))) continue;
+    if (x.done.includes(dayKey(d))) n++; else break;
+  }
+  return n;
+}
+function best(x){
+  const set = new Set(x.done); if (!set.size) return 0;
+  const first = fromKey([...set].sort()[0]); let d = first, run = 0, top = 0;
+  while (d <= new Date()) { if (x.days.includes(wd(d))) { if (set.has(dayKey(d))) { run++; top = Math.max(top, run); } else if (dayKey(d) !== todayKey()) run = 0; } d = addDays(d, 1); }
+  return top;
+}
+function rate30(x){ let due = 0, done = 0; for (let i = 0; i < 30; i++) { const d = addDays(new Date(), -i); if (!x.days.includes(wd(d))) continue; if (i === 0 && !x.done.includes(dayKey(d))) continue; due++; if (x.done.includes(dayKey(d))) done++; } return due ? Math.round(done / due * 100) : 0; }
+function toggleHabit(x, key){
+  const i = x.done.indexOf(key); if (i >= 0) x.done.splice(i, 1); else x.done.push(key);
+  save(); render();
+  if (i < 0 && key === todayKey()) { const s = streak(x); if (s > 1 && (s % 7 === 0 || s === 3)) toast("🔥 " + s + " " + plural(s, "день", "дня", "дней") + " подряд — " + x.title); }
+}
+function renderHabits(page){
+  if (!data.habits.length) { page.append(h("div", { class: "card" }, emptyState("Привычек пока нет", "Маленькое действие, которое хочешь делать регулярно: зарядка, вода, чтение."), h("button", { class: "btn primary", style: "width:100%;margin-top:12px", text: "Добавить привычку", onclick: () => editHabit(null) }))); return; }
+  const today = wd(new Date()), due = data.habits.filter(x => x.days.includes(today)), other = data.habits.filter(x => !x.days.includes(today));
+  const doneN = due.filter(x => x.done.includes(todayKey())).length;
+  if (due.length) page.append(h("div", { class: "card tight" }, h("div", { class: "between" }, h("b", { text: doneN === due.length ? "Все привычки на сегодня сделаны 🎉" : "Сегодня: " + doneN + " из " + due.length }), h("span", { class: "muted small", text: longDate(new Date()) })),
+    h("div", { class: "meter", style: "margin-top:8px" }, h("i", { style: "width:" + (due.length ? doneN / due.length * 100 : 0) + "%" }))));
+  const card = list => { const c = h("div", { class: "card" }); list.forEach(x => c.append(habitRow(x))); return c; };
+  if (due.length) { page.append(h("div", { class: "lbl", text: "Сегодня" })); page.append(card(due)); }
+  if (other.length) { page.append(h("div", { class: "lbl", text: "Не сегодня" })); page.append(card(other)); }
+}
+function habitRow(x){
+  const key = todayKey(), on = x.done.includes(key), s = streak(x), dueToday = x.days.includes(wd(new Date()));
+  const week = h("div", { class: "week" });
+  for (let i = 6; i >= 0; i--) { const d = addDays(new Date(), -i), k = dayKey(d);
+    week.append(h("span", { class: (x.done.includes(k) ? "on" : "") + (x.days.includes(wd(d)) ? "" : " off") + (i === 0 ? " now" : ""), text: WD_SHORT[wd(d) - 1] })); }
+  return h("div", { class: "item" + (on && dueToday ? " done" : ""), style: dueToday ? "" : "opacity:.75", onclick: () => habitSheet(x) },
+    dueToday ? checkBtn(on, () => toggleHabit(x, key)) : h("div", { class: "check", style: "opacity:.3" }),
+    h("div", { class: "grow" }, h("div", { class: "between" }, h("b", { style: "font-weight:600", text: x.title }), s ? h("span", { class: "pill", text: "🔥 " + s }) : null), week));
+}
+function habitSheet(x){
+  let month = new Date(); month.setDate(1);
+  sheet(x.title, (body, close) => {
+    body.append(h("div", { class: "trio" },
+      h("div", {}, h("b", { class: "num", text: streak(x) }), h("span", { text: "серия" })),
+      h("div", {}, h("b", { class: "num", text: best(x) }), h("span", { text: "рекорд" })),
+      h("div", {}, h("b", { class: "num", text: rate30(x) + "%" }), h("span", { text: "за 30 дней" }))));
+    body.append(h("p", { class: "small muted", style: "margin:10px 0 0", text: x.days.length === 7 ? "Каждый день" : "Дни: " + x.days.map(d => WD_SHORT[d - 1]).join(", ") + ". Нажми на день, чтобы отметить задним числом." }));
+    const box = h("div"); body.append(box);
+    const draw = () => {
+      box.innerHTML = "";
+      box.append(h("div", { class: "between", style: "margin-top:12px" },
+        h("button", { class: "iconbtn", type: "button", "aria-label": "Раньше", onclick: () => { month.setMonth(month.getMonth() - 1); draw(); } }, icon("back")),
+        h("b", { text: MONTHS[month.getMonth()] + " " + month.getFullYear() }),
+        h("button", { class: "iconbtn", type: "button", "aria-label": "Позже", style: "transform:scaleX(-1)", onclick: () => { month.setMonth(month.getMonth() + 1); draw(); } }, icon("back"))));
+      const g = h("div", { class: "mgrid" }); box.append(g);
+      WD_SHORT.forEach(w => g.append(h("span", { class: "blank", style: "aspect-ratio:auto", text: w })));
+      for (let i = 1; i < wd(month); i++) g.append(h("span", { class: "blank" }));
+      const days = new Date(month.getFullYear(), month.getMonth() + 1, 0).getDate();
+      for (let d = 1; d <= days; d++) { const dt = new Date(month.getFullYear(), month.getMonth(), d), k = dayKey(dt), future = dt > new Date();
+        g.append(h("span", { class: x.done.includes(k) ? "on" : "", style: (x.days.includes(wd(dt)) ? "" : "opacity:.35;") + (future ? "opacity:.25" : "cursor:pointer"), text: d, onclick: () => { if (future) return; const i = x.done.indexOf(k); if (i >= 0) x.done.splice(i, 1); else x.done.push(k); save(); render(); draw(); } })); }
+    };
+    draw();
+    body.append(h("div", { class: "row wrap", style: "gap:8px;margin-top:14px" },
+      h("button", { class: "btn sm ghost", type: "button", onclick: () => { close(); editHabit(x); } }, icon("edit"), "Изменить"),
+      h("button", { class: "btn sm ghost", type: "button", onclick: () => { close(); const i = data.habits.indexOf(x); data.habits.splice(i, 1); save(); render(); toast("Привычка удалена", () => { data.habits.splice(i, 0, x); save(); render(); }); } }, icon("trash"), "Удалить")));
+  }, null, { closeText: "Готово" });
+}
+function editHabit(x){
+  const isNew = !x; x = x || { id: uid(), title: "", days: [1, 2, 3, 4, 5, 6, 7], done: [], created: Date.now() };
+  let title, days = x.days.slice();
+  sheet(isNew ? "Новая привычка" : "Изменить привычку", body => {
+    title = field(body, "Привычка", x.title, "Например: 10 минут чтения");
+    dayChips(body, "В какие дни", days, d => days = d);
+    body.append(h("div", { class: "row wrap", style: "gap:8px;margin-top:8px" },
+      h("button", { class: "btn sm ghost", type: "button", text: "Каждый день", onclick: e => { days = [1, 2, 3, 4, 5, 6, 7]; e.target.closest("form").querySelectorAll(".chips .chip").forEach(b => b.setAttribute("aria-pressed", "true")); } }),
+      h("button", { class: "btn sm ghost", type: "button", text: "По будням", onclick: e => { days = [1, 2, 3, 4, 5]; e.target.closest("form").querySelectorAll(".chips .chip").forEach((b, i) => b.setAttribute("aria-pressed", String(i < 5))); } })));
+  }, () => {
+    const t = title.value.trim(); if (!t) return "Напиши привычку."; if (!days.length) return "Выбери хотя бы один день.";
+    Object.assign(x, { title: t, days }); if (isNew) data.habits.push(x); save(); render(); return null;
+  }, { focus: isNew, saveText: isNew ? "Добавить" : "Сохранить" });
+}
+if (location.hash === "#habits") view = "habits";
+window.pageBack = () => { if (view !== "goals") { view = "goals"; render(); return true; } return false; };
+render();
+</script></body></html>

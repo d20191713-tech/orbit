@@ -1,0 +1,125 @@
+<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#0B0E1E">
+<title>Assistant · Orbit</title><link rel="manifest" href="manifest.webmanifest"><link rel="apple-touch-icon" href="apple-touch-icon.png"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><meta name="apple-mobile-web-app-title" content="Orbit">
+<link rel="stylesheet" href="kit.css"><script src="kit.js"></script>
+<style>
+.app{padding-bottom:calc(150px + env(safe-area-inset-bottom,0px))}
+.msg{max-width:88%;padding:11px 14px;border-radius:18px;font-size:15px;line-height:1.5;word-break:break-word}
+.msg.q{align-self:flex-end;background:linear-gradient(135deg,var(--accent),var(--accent2));color:#fff;border-bottom-right-radius:6px;white-space:pre-line}
+.msg.a{align-self:flex-start;background:var(--surface);border:1px solid var(--line);border-bottom-left-radius:6px}
+.msg.a p{margin:0 0 8px} .msg.a p:last-child{margin:0}
+.msg.a ul,.msg.a ol{margin:4px 0 8px;padding-left:20px}
+.msg.a code{font-family:ui-monospace,Consolas,monospace;font-size:13px;background:var(--surface2);padding:1px 5px;border-radius:5px}
+.msg.a pre{background:var(--surface2);padding:10px;border-radius:10px;overflow:auto;font-size:13px;margin:4px 0 8px}
+.msg.a h4{margin:6px 0 4px;font-family:var(--f-display);font-size:15px}
+.msg .tools{display:flex;gap:2px;margin:6px -6px -6px}
+.msg .tools button{padding:6px;color:var(--faint)}
+.msg .tools svg{width:17px;height:17px}
+.msg .meta{font-size:11px;opacity:.75;margin-top:4px}
+.msg img{display:block;max-width:180px;max-height:180px;border-radius:12px;margin-bottom:6px}
+.chat{display:flex;flex-direction:column;gap:10px}
+.composer{position:fixed;left:0;right:0;bottom:0;z-index:6;background:color-mix(in srgb,var(--bg) 92%,transparent);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);border-top:1px solid var(--line);padding:8px 12px calc(10px + env(safe-area-inset-bottom,0px))}
+.composer .inner{max-width:560px;margin:0 auto}
+.composer .row{display:flex;gap:8px;align-items:flex-end}
+.composer textarea{flex:1;min-height:46px;max-height:140px;resize:none;padding:12px 14px}
+.composer .iconbtn{width:46px;height:46px;flex:none}
+.composer .send{width:46px;height:46px;border-radius:14px;display:grid;place-items:center;color:#fff;background:linear-gradient(135deg,var(--accent),var(--accent2));flex:none}
+.composer .send:disabled{opacity:.4}
+.composer .send svg{width:22px;height:22px}
+.attach{display:flex;align-items:center;gap:8px;margin-bottom:6px}
+.attach img{width:48px;height:48px;object-fit:cover;border-radius:10px}
+.typing{display:flex;gap:4px;padding:14px}
+.typing i{width:7px;height:7px;border-radius:50%;background:var(--muted);animation:tp 1.2s infinite}
+.typing i:nth-child(2){animation-delay:.2s} .typing i:nth-child(3){animation-delay:.4s}
+@keyframes tp{0%,60%,100%{opacity:.25;transform:none}30%{opacity:1;transform:translateY(-3px)}}
+</style></head><body><div class="app" id="app"></div>
+<script>
+/* Assistant: ask Gemini anything — with a photo (homework, a document, a broken thing), in the style you need, and keep the answer. */
+const MODES = [
+  { id: "Обычно", hint: "", say: "Отвечай по делу, понятно, на языке вопроса." },
+  { id: "Кратко", hint: "в 2-3 предложения", say: "Отвечай очень кратко: 1-3 предложения, без вступлений." },
+  { id: "Подробно", hint: "с примерами", say: "Отвечай подробно и структурно: заголовки, списки, примеры." },
+  { id: "Учитель", hint: "объяснит по шагам", say: "Ты терпеливый учитель. Объясняй по шагам, простыми словами, с примером; в конце задай один проверочный вопрос." },
+  { id: "Проверка", hint: "найдёт ошибки", say: "Проверь текст, решение или фото на ошибки. Перечисли ошибки списком и дай исправленный вариант." },
+  { id: "Перевод", hint: "ru ⇄ en ⇄ uz", say: "Переведи: если текст на русском — на английский; иначе — на русский. Дай только перевод, затем 1-2 заметки о нюансах, если они есть." }];
+let data = store.load("assistant", { history: [] }), mode = store.load("assistantMode", { m: "Обычно" }).m, photo = null, busy = false, input;
+const save = () => { data.history = data.history.slice(-60); store.save("assistant", data); };
+const app = $("app");
+const head = header({ title: "Assistant", app: "assistant", actions: [{ icon: "trash", label: "Очистить историю", on: () => data.history.length && confirmSheet("Очистить историю?", "Все " + data.history.length + " вопросов и ответов удалятся.", "Очистить", () => { data.history = []; save(); render(); }) }] });
+
+/* a small, safe markdown: paragraphs, lists, **bold**, *italic*, `code`, ```blocks```, ### headings */
+function md(text){
+  const box = h("div"), lines = String(text).replace(/\r/g, "").split("\n");
+  const inline = (s, host) => { s.split(/(\*\*[^*]+\*\*|`[^`]+`|\*[^*\s][^*]*\*)/g).forEach(part => {
+    if (/^\*\*[^*]+\*\*$/.test(part)) host.append(h("b", { text: part.slice(2, -2) }));
+    else if (/^`[^`]+`$/.test(part)) host.append(h("code", { text: part.slice(1, -1) }));
+    else if (/^\*[^*\s][^*]*\*$/.test(part)) host.append(h("i", { text: part.slice(1, -1) }));
+    else if (part) host.append(part); }); return host; };
+  let list = null, para = null, code = null;
+  lines.forEach(l => {
+    if (code) { if (/^```/.test(l)) { box.append(code); code = null; } else code.textContent += (code.textContent ? "\n" : "") + l; return; }
+    if (/^```/.test(l)) { code = h("pre"); list = para = null; return; }
+    let m;
+    if ((m = l.match(/^\s*(?:[-*•]|\d+[.)])\s+(.*)$/))) { const ord = /^\s*\d/.test(l); if (!list || list.ordered !== ord) { list = h(ord ? "ol" : "ul"); list.ordered = ord; box.append(list); } list.append(inline(m[1], h("li"))); para = null; return; }
+    if ((m = l.match(/^#{1,6}\s+(.*)$/))) { box.append(inline(m[1], h("h4"))); list = para = null; return; }
+    if (!l.trim()) { list = para = null; return; }
+    if (!para) { para = h("p"); box.append(para); } else para.append(h("br"));
+    inline(l, para); list = null;
+  });
+  if (code) box.append(code);
+  return box;
+}
+
+function render(){
+  app.innerHTML = ""; app.append(head);
+  head.setSub(geminiKey() ? "Gemini · " + mode.toLowerCase() : "нужен ключ Gemini");
+  const page = h("div", { class: "stack" }); app.append(page);
+  if (!geminiKey()) page.append(h("div", { class: "card" }, emptyState("Нужен ключ Gemini", "Бесплатный ключ от Google — тот же, что для фото чеков в Summa и EchoNote."), h("button", { class: "btn primary", style: "width:100%;margin-top:12px", text: "Добавить ключ", onclick: () => keyForm(render) })));
+  const chat = h("div", { class: "chat", id: "chat" }); page.append(chat);
+  if (!data.history.length && geminiKey()) chat.append(h("div", { class: "card" }, h("b", { text: "Спроси что угодно" }), h("p", { class: "muted small", style: "margin:6px 0 10px", text: "Можно прикрепить фото: задачу из учебника, документ, этикетку, ошибку на экране." }),
+    h("div", { class: "chips" }, ["Объясни, как работает кредит", "Составь план тренировок на неделю", "Как сказать по-английски «я опаздываю»?", "Придумай ужин из курицы и риса"].map(s => h("button", { class: "chip", text: s, onclick: () => { input.value = s; send(); } })))));
+  data.history.forEach(m => chat.append(bubbleQ(m), bubbleA(m)));
+  if (busy) chat.append(h("div", { class: "msg a typing" }, h("i"), h("i"), h("i")));
+  app.append(composer());
+  requestAnimationFrame(() => scrollTo(0, document.body.scrollHeight));
+}
+function bubbleQ(m){ return h("div", { class: "msg q" }, m.photo ? h("div", { class: "meta", text: "📷 с фото" }) : null, m.q, m.mode && m.mode !== "Обычно" ? h("div", { class: "meta", text: m.mode }) : null); }
+function bubbleA(m){
+  const b = h("div", { class: "msg a" + (m.error ? " err" : "") }, m.error ? h("span", { style: "color:var(--bad)", text: m.a }) : md(m.a));
+  if (!m.error) b.append(h("div", { class: "tools" },
+    h("button", { "aria-label": "Копировать", title: "Копировать", onclick: async () => { try { await navigator.clipboard.writeText(m.a); toast("Скопировано"); } catch (e) { toast("Не получилось скопировать"); } } }, icon("list")),
+    h("button", { "aria-label": "Прочитать вслух", title: "Прочитать вслух", onclick: () => speak(m.a) }, icon("volume")),
+    h("button", { "aria-label": "В Notes", title: "Сохранить в Notes", onclick: () => { const nd = store.load("notes", { notes: [] }); nd.notes.push({ id: uid(), title: m.q.slice(0, 60), text: m.a + "\n#assistant", color: "#8C6EFF", pinned: false, created: Date.now(), updated: Date.now() }); store.save("notes", nd); toast("Сохранено в Notes"); } }, icon("notes")),
+    h("button", { "aria-label": "Удалить", title: "Удалить", onclick: () => { data.history = data.history.filter(x => x !== m); save(); render(); } }, icon("trash"))));
+  else b.append(h("div", { class: "tools" }, h("button", { onclick: () => { data.history = data.history.filter(x => x !== m); save(); input.value = m.q; send(); } }, icon("repeat"), " ещё раз")));
+  return b;
+}
+function composer(){
+  const wrap = h("div", { class: "composer" }), inner = h("div", { class: "inner" }); wrap.append(inner);
+  inner.append(h("div", { class: "chips scroll", style: "margin-bottom:8px" }, MODES.map(m => h("button", { class: "chip", "aria-pressed": String(m.id === mode), title: m.hint, text: m.id, onclick: () => { mode = m.id; store.save("assistantMode", { m: mode }); render(); } }))));
+  if (photo) inner.append(h("div", { class: "attach" }, h("img", { src: "data:image/jpeg;base64," + photo, alt: "" }), h("span", { class: "small muted grow", text: "Фото прикреплено" }), h("button", { class: "iconbtn", "aria-label": "Убрать фото", onclick: () => { photo = null; render(); } }, icon("close"))));
+  const file = h("input", { type: "file", accept: "image/*", hidden: true, onchange: async e => { const f = e.target.files[0]; if (!f) return; try { photo = await shrinkImage(f, 1400); render(); } catch (x) { toast(x.message); } } });
+  input = h("textarea", { class: "field", rows: 1, placeholder: photo ? "Что сделать с фото?" : "Спроси…", oninput: () => { input.style.height = "auto"; input.style.height = Math.min(140, input.scrollHeight) + "px"; }, onkeydown: e => { if (e.key === "Enter" && !e.shiftKey && !("ontouchstart" in window)) { e.preventDefault(); send(); } } });
+  inner.append(h("div", { class: "row" }, file, h("button", { class: "iconbtn", "aria-label": "Прикрепить фото", onclick: () => file.click() }, icon("camera")), input,
+    h("button", { class: "send", "aria-label": "Отправить", disabled: busy, onclick: send }, icon("arrow"))));
+  return wrap;
+}
+async function send(){
+  const q = input.value.trim(); if ((!q && !photo) || busy) return;
+  if (!geminiKey()) { keyForm(send); return; }
+  const m = { q: q || "Что на фото?", mode, photo: !!photo, at: Date.now() };
+  const M = MODES.find(x => x.id === mode) || MODES[0];
+  /* a few previous turns so «а подробнее?» works */
+  const ctx = data.history.filter(x => !x.error).slice(-3).map(x => "Вопрос: " + x.q + "\nОтвет: " + x.a.slice(0, 1500)).join("\n\n");
+  const parts = [{ text: "Ты — помощник в приложении Orbit. " + M.say + " Сегодня " + longDate(new Date()) + ". Используй простой Markdown (списки, **жирный**), без таблиц." + (ctx ? "\n\nПредыдущий разговор:\n" + ctx : "") + "\n\nВопрос: " + m.q }];
+  if (photo) parts.push({ inline_data: { mime_type: "image/jpeg", data: photo } });
+  input.value = ""; photo = null; busy = true; data.history.push(m); m.a = ""; render();
+  try { m.a = await gemini(parts, { temperature: mode === "Перевод" || mode === "Проверка" ? 0.2 : 0.6 }); }
+  catch (e) { m.a = e.message; m.error = true; }
+  busy = false; save(); render();
+}
+function speak(text){
+  try { if (speechSynthesis.speaking) { speechSynthesis.cancel(); return; } const u = new SpeechSynthesisUtterance(String(text).replace(/[*#`]/g, "").slice(0, 3000)); u.lang = /[а-яё]/i.test(text) ? "ru-RU" : "en-US"; speechSynthesis.speak(u); toast("Читаю… нажми ещё раз, чтобы остановить"); } catch (e) { toast("Телефон не умеет читать вслух"); }
+}
+render();
+if (location.hash === "#photo") setTimeout(() => document.querySelector('.composer input[type=file]').click(), 300);
+</script></body></html>

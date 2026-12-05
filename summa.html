@@ -1,0 +1,1349 @@
+<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#0B0E1E"><title>Summa · Orbit</title><link rel="manifest" href="manifest.webmanifest"><link rel="apple-touch-icon" href="apple-touch-icon.png"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><meta name="apple-mobile-web-app-title" content="Orbit"><style>:root{color-scheme:dark;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}body{margin:0;font:14px system-ui,sans-serif}img{max-width:100%}[hidden]{display:none!important}</style><script>window.SUMMA_APP="pwa"</script></head><body><title>Summa Mobile</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@600;700;800&family=Inter:wght@400;500;600&display=swap">
+<style>
+/* Layout: one phone column (max 560px), sticky month header, content, fixed bottom tab bar. */
+:root{
+  --bg:#F3F2F9; --surface:#FFFFFF; --surface2:#ECEAF6; --line:#DEDAEE;
+  --fg:#1B1830; --muted:#5F597A; --faint:#8C86A6;
+  --accent:#6A4DE4; --accent2:#169FC0; --on-accent:#FFFFFF;
+  --good:#1C8E6C; --warn:#B87110; --bad:#C93A63;
+  --s0:#6A4DE4; --s1:#169FC0; --s2:#1C8E6C; --s3:#C98A1E; --s4:#C93A63; --s5:#8C86A6;
+  --shadow:0 1px 2px rgba(27,24,48,.06),0 6px 18px rgba(27,24,48,.05);
+  --f-display:"Manrope","Segoe UI",system-ui,sans-serif;
+  --f-body:"Inter","Segoe UI",system-ui,sans-serif;
+  --r:16px; --r2:12px;
+}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
+  --bg:#0B0E1E; --surface:#141932; --surface2:#1C2244; --line:#272E52;
+  --fg:#E9EBF8; --muted:#979EC4; --faint:#666E98;
+  --accent:#8C6EFF; --accent2:#2CCFEA; --on-accent:#FFFFFF;
+  --good:#3DD3A0; --warn:#F2B24C; --bad:#FF6E8C;
+  --s0:#8C6EFF; --s1:#2CCFEA; --s2:#3DD3A0; --s3:#F2B24C; --s4:#FF6E8C; --s5:#666E98;
+  --shadow:0 1px 2px rgba(0,0,0,.25),0 8px 24px rgba(0,0,0,.18);
+  color-scheme:dark;
+}}
+:root[data-theme="dark"]{
+  --bg:#0B0E1E; --surface:#141932; --surface2:#1C2244; --line:#272E52;
+  --fg:#E9EBF8; --muted:#979EC4; --faint:#666E98;
+  --accent:#8C6EFF; --accent2:#2CCFEA; --on-accent:#FFFFFF;
+  --good:#3DD3A0; --warn:#F2B24C; --bad:#FF6E8C;
+  --s0:#8C6EFF; --s1:#2CCFEA; --s2:#3DD3A0; --s3:#F2B24C; --s4:#FF6E8C; --s5:#666E98;
+  --shadow:0 1px 2px rgba(0,0,0,.25),0 8px 24px rgba(0,0,0,.18);
+  color-scheme:dark;
+}
+*{box-sizing:border-box}
+html,body{background:var(--bg);color:var(--fg)}
+body{font-family:var(--f-body);font-size:15px;line-height:1.4;-webkit-tap-highlight-color:transparent;
+  padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:0}
+body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset-top,0px);z-index:10;background:var(--bg)}
+.app{max-width:560px;margin:0 auto;padding-bottom:calc(92px + env(safe-area-inset-bottom,0px))}
+button,input,select{font:inherit;color:inherit}
+button{cursor:pointer;border:0;background:none}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.num{font-variant-numeric:tabular-nums}
+
+/* header */
+.top{position:sticky;top:env(safe-area-inset-top,0px);z-index:5;background:var(--bg);padding:12px 0 10px;display:flex;align-items:center;gap:10px}
+.logo{width:34px;height:34px;border-radius:10px;background:linear-gradient(135deg,var(--accent),var(--accent2));display:grid;place-items:center;flex:none}
+.logo svg{width:18px;height:18px}
+.brand{flex:1;min-width:0}
+.brand b{font-family:var(--f-display);font-size:18px;font-weight:800;letter-spacing:-.01em;display:block;line-height:1.1}
+.brand span{font-size:12px;color:var(--muted)}
+.iconbtn{width:38px;height:38px;border-radius:12px;display:grid;place-items:center;color:var(--muted)}
+.iconbtn:active{background:var(--surface2)}
+.iconbtn svg{width:20px;height:20px}
+
+/* cards */
+.card{background:var(--surface);border:1px solid var(--line);border-radius:var(--r);padding:16px;box-shadow:var(--shadow)}
+.stack{display:flex;flex-direction:column;gap:12px}
+.lbl{font-size:11px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
+.row{display:flex;align-items:center;gap:10px}
+.between{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.muted{color:var(--muted)} .faint{color:var(--faint)} .good{color:var(--good)} .bad{color:var(--bad)} .warn{color:var(--warn)}
+.small{font-size:13px} .tiny{font-size:12px}
+h2{font-family:var(--f-display);font-size:17px;font-weight:700;margin:0;letter-spacing:-.01em}
+
+/* hero */
+.hero .big{font-family:var(--f-display);font-size:34px;font-weight:800;letter-spacing:-.02em;line-height:1.1;margin-top:4px}
+.hero .big small{font-size:15px;font-weight:600;color:var(--muted);margin-left:4px}
+.meter{height:8px;border-radius:4px;background:var(--surface2);overflow:hidden;margin-top:12px}
+.meter i{display:block;height:100%;border-radius:4px;background:linear-gradient(90deg,var(--accent),var(--accent2))}
+.meter i.warn{background:var(--warn)} .meter i.bad{background:var(--bad)} .meter i.good{background:var(--good)}
+.trio{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:14px}
+.trio div{min-width:0}
+.trio b{display:block;font-family:var(--f-display);font-size:16px;font-weight:700;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+
+/* input */
+.entry{display:flex;gap:8px}
+.entry .field{flex:1;min-width:0}
+#receiptBtn{flex:none;width:48px;padding:0;font-size:20px}
+.entry .btn.primary{flex:none;padding:12px 14px}
+.field{width:100%;min-width:0;background:var(--surface2);border:1px solid var(--line);border-radius:var(--r2);padding:12px 14px;font-size:16px;outline:none}
+.field:focus{border-color:var(--accent)}
+.field::placeholder{color:var(--faint)}
+select.field{appearance:none;background-image:linear-gradient(45deg,transparent 50%,var(--muted) 50%),linear-gradient(135deg,var(--muted) 50%,transparent 50%);background-position:calc(100% - 18px) 55%,calc(100% - 13px) 55%;background-size:5px 5px;background-repeat:no-repeat;padding-right:34px}
+.btn{border-radius:var(--r2);padding:12px 16px;font-weight:600;white-space:nowrap;display:inline-flex;align-items:center;justify-content:center;gap:6px}
+.btn.primary{background:linear-gradient(135deg,var(--accent),var(--accent2));color:var(--on-accent)}
+.btn.ghost{background:var(--surface2);border:1px solid var(--line)}
+.btn.danger{background:transparent;border:1px solid var(--line);color:var(--bad)}
+.btn.sm{padding:7px 12px;font-size:13px;border-radius:10px}
+.btn:active{transform:scale(.98)}
+.add{display:inline-flex;align-items:center;gap:6px;padding:7px 12px 7px 10px;border-radius:10px;font-size:13px;font-weight:600;color:var(--fg);
+  background:color-mix(in srgb,var(--accent) 16%,transparent);border:1px solid color-mix(in srgb,var(--accent) 45%,transparent)}
+.add::before{content:"+";font-size:16px;line-height:1;color:var(--accent)}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chip{display:inline-flex;align-items:center;gap:6px;padding:5px 10px;border-radius:999px;background:var(--surface2);border:1px solid var(--line);font-size:13px;max-width:100%}
+.chip i{width:7px;height:7px;border-radius:2px;flex:none}
+button.chip:active{border-color:var(--accent)}
+.hint{font-size:12px;color:var(--faint)}
+
+/* lists */
+.list{display:flex;flex-direction:column}
+.tx{display:grid;grid-template-columns:auto 1fr auto;gap:10px;align-items:center;padding:11px 2px;border-bottom:1px solid var(--line);text-align:left;width:100%}
+.tx:last-child{border-bottom:0}
+.tx .dot{width:30px;height:30px;border-radius:10px;display:grid;place-items:center;font-size:12px;font-weight:700;color:var(--on-accent)}
+.tx .t{min-width:0}
+.tx .t b{display:block;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tx .t span{font-size:12px;color:var(--muted)}
+.tx .a{font-weight:600;font-variant-numeric:tabular-nums;white-space:nowrap}
+.dayhead{display:flex;justify-content:space-between;font-size:12px;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.05em;padding:14px 2px 4px}
+.item{display:flex;align-items:center;gap:10px;padding:10px 0;border-bottom:1px solid var(--line);width:100%;text-align:left}
+.item:last-child{border-bottom:0}
+.item .grow{flex:1;min-width:0}
+.item .grow b{display:block;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pill{font-size:12px;font-weight:600;padding:3px 9px;border-radius:999px;background:var(--surface2);white-space:nowrap}
+.pill.bad{background:color-mix(in srgb,var(--bad) 14%,transparent)} .pill.good{background:color-mix(in srgb,var(--good) 14%,transparent)} .pill.warn{background:color-mix(in srgb,var(--warn) 16%,transparent)}
+.empty{padding:14px 2px;color:var(--muted);font-size:14px}
+
+/* questions */
+.ask{border-color:color-mix(in srgb,var(--accent) 50%,var(--line))}
+.ask .q{font-family:var(--f-display);font-weight:700;font-size:16px}
+.ask .acts{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+
+/* overview */
+.seg{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.seg h2{text-align:center;flex:1}
+.cat{display:grid;grid-template-columns:1fr auto;gap:4px 10px;padding:8px 0}
+.cat .bar{grid-column:1/-1;height:6px;border-radius:3px;background:var(--surface2);overflow:hidden}
+.cat .bar i{display:block;height:100%;border-radius:3px}
+.days{display:flex;align-items:flex-end;gap:2px;height:96px;margin-top:10px}
+.days i{flex:1;min-width:0;border-radius:3px 3px 1px 1px;background:color-mix(in srgb,var(--accent) 55%,transparent)}
+.days i.today{background:var(--accent2)}
+.days i.zero{background:var(--surface2)}
+
+/* tabs */
+.tabs{position:fixed;left:0;right:0;bottom:0;z-index:6;background:color-mix(in srgb,var(--surface) 92%,transparent);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);
+  border-top:1px solid var(--line);padding:6px max(16px,env(safe-area-inset-right,0px)) calc(6px + env(safe-area-inset-bottom,0px)) max(16px,env(safe-area-inset-left,0px))}
+.tabs nav{max-width:560px;margin:0 auto;display:grid;grid-template-columns:repeat(4,1fr)}
+.tabs button{display:flex;flex-direction:column;align-items:center;gap:2px;padding:6px 0;font-size:11px;font-weight:600;color:var(--faint)}
+.tabs button svg{width:22px;height:22px}
+.tabs button[aria-current="page"]{color:var(--accent)}
+
+/* sheet */
+.scrim{position:fixed;inset:0;z-index:20;background:rgba(6,8,18,.55);display:flex;align-items:flex-end;justify-content:center;animation:fade .15s ease}
+.sheet{width:100%;max-width:560px;max-height:92vh;overflow:auto;background:var(--surface);border-radius:20px 20px 0 0;border:1px solid var(--line);
+  padding:18px max(18px,env(safe-area-inset-left,0px)) calc(18px + env(safe-area-inset-bottom,0px));animation:up .2s ease}
+.sheet .grab{width:40px;height:4px;border-radius:2px;background:var(--line);margin:0 auto 12px}
+.sheet h3{font-family:var(--f-display);font-size:19px;margin:0 0 10px}
+.sheet label{display:block;font-size:12px;font-weight:600;color:var(--muted);margin:12px 0 6px;text-transform:uppercase;letter-spacing:.05em}
+.sheet .acts{display:flex;gap:8px;margin-top:18px}
+.sheet .acts .btn{flex:1}
+.err{color:var(--bad);font-size:13px;margin-top:8px;min-height:1px}
+.toggle{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;background:var(--surface2);border-radius:12px;padding:3px}
+.toggle button{padding:9px;border-radius:10px;font-weight:600;font-size:14px;color:var(--muted)}
+.toggle button[aria-pressed="true"]{background:var(--surface);color:var(--fg);box-shadow:var(--shadow)}
+@keyframes up{from{transform:translateY(24px);opacity:.6}to{transform:none;opacity:1}}
+@keyframes fade{from{opacity:0}to{opacity:1}}
+@media (prefers-reduced-motion:reduce){.scrim,.sheet{animation:none}.btn:active{transform:none}}
+
+.toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(84px + env(safe-area-inset-bottom,0px));z-index:30;background:var(--fg);color:var(--bg);
+  border-radius:12px;padding:10px 14px;font-size:14px;display:flex;gap:14px;align-items:center;max-width:calc(100% - 32px);box-shadow:var(--shadow)}
+.toast button{color:var(--bg);font-weight:700;text-decoration:underline}
+.banner{font-size:13px;padding:10px 12px;border-radius:12px;background:color-mix(in srgb,var(--warn) 14%,transparent);border:1px solid color-mix(in srgb,var(--warn) 40%,transparent)}
+[hidden]{display:none!important}
+</style>
+
+<div class="app">
+  <header class="top"><a href="index.html" aria-label="Назад в Orbit" style="width:36px;height:36px;border-radius:11px;display:grid;place-items:center;flex:none;color:var(--fg);background:var(--surface2);border:1px solid var(--line)"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg></a>
+    <div class="logo" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round"><path d="M7 6.5a7 7 0 0 1 10.5 0"/><path d="M19.4 9.5a7 7 0 0 1-2.4 8.6"/><path d="M13 19.4a7 7 0 0 1-7.9-4.6"/></svg></div>
+    <div class="brand"><b>Summa</b><span id="subtitle">Деньги</span></div>
+    <button class="iconbtn" id="btnSettings" aria-label="Настройки"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.6 1.6 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.6 1.6 0 0 0-1.8-.3 1.6 1.6 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.6 1.6 0 0 0-1-1.5 1.6 1.6 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.6 1.6 0 0 0 .3-1.8 1.6 1.6 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.6 1.6 0 0 0 1.5-1 1.6 1.6 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.6 1.6 0 0 0 1.8.3H9a1.6 1.6 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.6 1.6 0 0 0 1 1.5 1.6 1.6 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.6 1.6 0 0 0-.3 1.8V9a1.6 1.6 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.6 1.6 0 0 0-1.5 1z"/></svg></button>
+  </header>
+
+  <div id="banner" class="banner" hidden></div>
+
+  <!-- ГЛАВНАЯ -->
+  <section id="tab-home" class="stack">
+    <div id="asks" class="stack"></div>
+    <div class="card hero" id="hero"></div>
+    <div class="card stack">
+      <form class="entry" id="entryForm" autocomplete="off">
+        <input class="field" id="entry" placeholder="кофе 25, обед 40, +зарплата 7 млн" aria-label="Что купил и сколько" enterkeyhint="done">
+        <button class="btn ghost" type="button" id="receiptBtn" aria-label="Фото чека" title="Фото чека">📷</button>
+        <button class="btn primary" type="submit">Добавить</button>
+      </form>
+      <input type="file" id="receiptIn" accept="image/*" hidden>
+      <div class="chips" id="preview"></div>
+      <div class="chips" id="quick"></div>
+      <div class="hint" id="entryHint">Число без «к» — тысячи: «кофе 25» = 25 000 сум. Можно «вчера обед 40», «steam $10». Доход — со знаком +.</div>
+    </div>
+    <div class="card">
+      <div class="between"><h2>Последние записи</h2><button class="btn sm ghost" data-go="list">Все</button></div>
+      <div class="list" id="recent"></div>
+    </div>
+  </section>
+
+  <!-- ЗАПИСИ -->
+  <section id="tab-list" class="stack" hidden>
+    <input class="field" id="search" type="search" placeholder="Поиск по всем записям" aria-label="Поиск">
+    <div class="seg" id="listSeg"></div>
+    <div class="card"><div class="list" id="txList"></div></div>
+  </section>
+
+  <!-- ОБЗОР -->
+  <section id="tab-stats" class="stack" hidden>
+    <div class="seg" id="statSeg"></div>
+    <div class="card" id="statTotals"></div>
+    <div class="card"><div class="between"><h2>По дням</h2><span class="tiny muted" id="dayMax"></span></div><div class="days" id="days"></div></div>
+    <div class="card"><h2>Куда ушли деньги</h2><div id="cats"></div></div>
+    <div class="card"><div class="between"><h2>Лимиты на месяц</h2><button class="add" id="addLimit">Лимит</button></div><div id="limits"></div></div>
+  </section>
+
+  <!-- ПЛАНЫ -->
+  <section id="tab-plans" class="stack" hidden>
+    <div class="card"><div class="between"><h2>Доход</h2><button class="add" id="addIncome">Доход</button></div><div id="incomes"></div></div>
+    <div class="card"><div class="between"><h2>Подписки и платежи</h2><button class="add" id="addSub">Платёж</button></div><div id="subs"></div></div>
+    <div class="card"><div class="between"><h2>Долги</h2><button class="add" id="addDebt">Долг</button></div><div id="debts"></div></div>
+  </section>
+</div>
+
+<div class="tabs"><nav aria-label="Разделы">
+  <button data-tab="home" aria-current="page"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M4 11.5 12 5l8 6.5V19a1 1 0 0 1-1 1h-4.5v-5h-5v5H5a1 1 0 0 1-1-1z"/></svg>Главная</button>
+  <button data-tab="list"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M8 7h12M8 12h12M8 17h12M4 7h.01M4 12h.01M4 17h.01"/></svg>Записи</button>
+  <button data-tab="stats"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M5 20V11M10 20V5M15 20v-7M20 20V9"/></svg>Обзор</button>
+  <button data-tab="plans"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M9 3v4M15 3v4"/></svg>Планы</button>
+</nav></div>
+
+<script>
+"use strict";
+/* ───────── helpers ───────── */
+const $ = id => document.getElementById(id);
+function h(tag, props, ...kids){
+  const e = document.createElement(tag);
+  if (props) for (const k in props){
+    const v = props[k]; if (v == null || v === false) continue;
+    if (k === "class") e.className = v; else if (k === "text") e.textContent = v;
+    else if (k.startsWith("on")) e.addEventListener(k.slice(2), v);
+    else if (k === "style") e.style.cssText = v; else e.setAttribute(k, v === true ? "" : v);
+  }
+  for (const c of kids.flat()){ if (c == null || c === false) continue; e.append(c instanceof Node ? c : document.createTextNode(String(c))); }
+  return e;
+}
+const pad = n => String(n).padStart(2, "0");
+const ymOf = d => d.getFullYear() + "-" + pad(d.getMonth() + 1);
+const dayKey = d => ymOf(d) + "-" + pad(d.getDate());
+const todayStr = () => dayKey(new Date());
+const uid8 = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
+const MONTHS = ["Январь","Февраль","Март","Апрель","Май","Июнь","Июль","Август","Сентябрь","Октябрь","Ноябрь","Декабрь"];
+const MONTHS_GEN = ["января","февраля","марта","апреля","мая","июня","июля","августа","сентября","октября","ноября","декабря"];
+const dayTitle = d => d.getDate() + " " + MONTHS_GEN[d.getMonth()];
+const monthTitle = ym => { const [y, m] = ym.split("-").map(Number); return MONTHS[m - 1] + (y !== new Date().getFullYear() ? " " + y : ""); };
+const shiftYm = (ym, k) => { const [y, m] = ym.split("-").map(Number); return ymOf(new Date(y, m - 1 + k, 1)); };
+const daysIn = ym => { const [y, m] = ym.split("-").map(Number); return new Date(y, m, 0).getDate(); };
+const fmt = n => Math.round(n).toLocaleString("ru-RU");
+const shortSum = n => n >= 1e6 ? (n / 1e6).toFixed(2).replace(/\.?0+$/, "").replace(".", ",") + " млн" : n >= 1e3 ? Math.round(n / 1e3) + "k" : String(Math.round(n));
+const usd = n => "$" + (Math.round(n * 100) / 100).toLocaleString("en-US");
+const tg = n => fmt(n) + " ₸";
+const orig = t => t.cur === "USD" ? usd(t.orig) : t.cur === "KZT" ? tg(t.orig) : fmt(t.amount) + (mainCur() !== "UZS" ? " сум" : "");
+const inputOf = (x, uzs) => x.cur === "USD" ? "$" + x.orig : x.cur === "KZT" ? fmt(x.orig) + " тг" : fmt(uzs) + (mainCur() !== "UZS" || uzs < 1000 ? " сум" : "");
+const toUzs = x => x.cur === "USD" ? x.orig * state.rate : x.cur === "KZT" ? x.orig * (state.kzt || 26) : x.orig;
+/* the main currency (Настройки): what a bare number means and what totals are shown in; records keep their own */
+const mainCur = () => state.mainCur === "KZT" || state.mainCur === "USD" ? state.mainCur : "UZS";
+const conv = uzs => mainCur() === "USD" ? uzs / state.rate : mainCur() === "KZT" ? uzs / (state.kzt || 26) : uzs;
+const num = uzs => mainCur() === "USD" ? (Math.round(conv(uzs) * 100) / 100).toLocaleString("en-US") : fmt(conv(uzs));
+const money = uzs => mainCur() === "USD" ? usd(conv(uzs)) : mainCur() === "KZT" ? tg(conv(uzs)) : fmt(uzs);
+const unitWord = () => mainCur() === "USD" ? "$" : mainCur() === "KZT" ? "₸" : "сум";
+const short = uzs => { const c = mainCur(), v = conv(uzs);
+  if (c === "USD") return "$" + (v >= 1000 ? (v / 1000).toFixed(1).replace(/\.0$/, "") + "k" : Math.round(v));
+  return c === "KZT" ? shortSum(v) + " ₸" : shortSum(v); };
+const editVal = uzs => mainCur() === "USD" ? "$" + Math.round(conv(uzs) * 100) / 100 : mainCur() === "KZT" ? fmt(conv(uzs)) + " тг" : fmt(uzs);
+const sample = k => mainCur() === "USD" ? Math.max(1, Math.round(k / 12)) + " (это доллары)" : mainCur() === "KZT" ? fmt(k * 20) + " (это тенге)" : k + " (это " + fmt(k * 1000) + " сум)";
+const examples = () => mainCur() === "USD" ? ["кофе 3", "обед 10", "продукты 40", "+зарплата 1500"] : mainCur() === "KZT" ? ["кофе 1200", "обед 3500", "продукты 8000", "+зарплата 400000"] : ["кофе 25", "обед 45", "продукты 120", "+зарплата 7 млн"];
+
+/* ───────── state ───────── */
+const DEFAULTS = { rate: 12029, kzt: 26.4, rateDate: "", mainCur: "UZS", budgets: [], subs: [], incomes: [], debts: [], customExp: [], customInc: [], learned: {} };
+let state = JSON.parse(JSON.stringify(DEFAULTS));
+let months = {};                    // "2026-12" -> [tx]
+const ui = { tab: "home", listYm: ymOf(new Date()), statYm: ymOf(new Date()) };
+let mode = "loading";               // loading | cloud | local
+let db = null, uid = null, stateRef = null, monthsCol = null;
+const pending = {};                 // doc key -> {dirty, writing}
+
+function allTx(){ return Object.values(months).flat(); }
+function monthTx(ym){ return months[ym] || []; }
+
+/* ───────── storage: private per-person docs in the artifact db; local copy for a fast start ───────── */
+function cacheLocal(){ try { localStorage.setItem("summa.cache", JSON.stringify({ state, months })); } catch (e) {} }
+function loadLocal(){
+  try { const c = JSON.parse(localStorage.getItem("summa.cache") || "null"); if (c) { state = Object.assign(JSON.parse(JSON.stringify(DEFAULTS)), c.state || {}); months = c.months || {}; } } catch (e) {}
+}
+function save(key){                 // key: "state" or a month "2026-12"
+  cacheLocal();
+  ghSoon();
+  if (mode !== "cloud") return;
+  const p = pending[key] || (pending[key] = { dirty: false, writing: false });
+  p.dirty = true;
+  if (!p.writing) flush(key);
+}
+async function flush(key){
+  const p = pending[key]; p.writing = true;
+  while (p.dirty){
+    p.dirty = false;
+    try {
+      if (key === "state") await stateRef.set(JSON.parse(JSON.stringify(state)));
+      else if ((months[key] || []).length) await monthsCol.doc(key).set({ txs: months[key] });
+      else await monthsCol.doc(key).delete();
+    } catch (e) {
+      if (e && e.code === "unavailable") { await new Promise(r => setTimeout(r, 800 + Math.random() * 800)); p.dirty = true; continue; }
+      showBanner(e && e.code === "quota_exceeded" ? "Хранилище заполнено — изменения не сохранились." : "Не удалось сохранить изменения. Данные остаются на этом устройстве.");
+    }
+  }
+  p.writing = false;
+}
+function busy(key){ const p = pending[key]; return p && (p.dirty || p.writing); }
+function showBanner(text){ const b = $("banner"); b.textContent = text; b.hidden = !text; }
+
+/* курс ЦБ Узбекистана: при запуске и раз в 2 часа, если есть интернет */
+async function fetchRates(force){
+  const today = todayStr();
+  if (!force && state.rateDate === today) return;
+  try {
+    const r = await fetch("https://cbu.uz/ru/arkhiv-kursov-valyut/json/", { cache: "no-store" });
+    const list = await r.json();
+    let changed = false;
+    for (const c of list){
+      const v = parseFloat(String(c.Rate).replace(",", ".")) / (parseFloat(c.Nominal) || 1);
+      if (c.Ccy === "USD" && v > 1000){ state.rate = Math.round(v * 100) / 100; changed = true; }
+      if (c.Ccy === "KZT" && v > 1 && v < 1000){ state.kzt = Math.round(v * 100) / 100; changed = true; }
+    }
+    if (changed){ state.rateDate = today; save("state"); render(); }
+  } catch (e) {}
+}
+setInterval(() => fetchRates(true), 2 * 3600 * 1000);
+addEventListener("online", () => fetchRates(false));
+
+async function initStore(){
+  loadLocal(); render();
+  ghStart();
+  fetchRates(false);
+  if (window.SUMMA_APP){ mode = "local"; return; }        // installed app (APK / PWA): data lives on the phone
+  const use = window.claude && window.claude.use ? window.claude.use.bind(window.claude) : null;
+  if (!use){ mode = "local"; showBanner("Открыто вне claude.ai: записи хранятся только в этом браузере."); return; }
+  try {
+    const user = await use("user");
+    uid = user ? await user.id() : null;
+    db = uid ? await use("db") : null;
+  } catch (e) { db = null; }
+  if (!db || !uid){ mode = "local"; showBanner("Войдите в claude.ai, чтобы записи сохранялись в вашем облаке. Сейчас они только в этом браузере."); return; }
+  mode = "cloud";
+  stateRef = db.doc("data/users/" + uid + "/summa");
+  monthsCol = stateRef.collection("months");
+  let gotState = false, gotMonths = false;
+  const timer = setTimeout(() => { if (!gotState || !gotMonths) showBanner("Нет связи с хранилищем — показываю сохранённую копию. Новые записи сохранятся, когда связь вернётся."); }, 10000);
+  const done = () => { if (gotState && gotMonths){ clearTimeout(timer); showBanner(""); } };
+  stateRef.onSnapshot(s => {
+    if (busy("state")) return;
+    if (s.exists) state = Object.assign(JSON.parse(JSON.stringify(DEFAULTS)), JSON.parse(JSON.stringify(s.data())));
+    if (!s.metadata.fromCache){ gotState = true; done(); }
+    cacheLocal(); render();
+  }, e => { clearTimeout(timer); showBanner("Хранилище недоступно — записи сохраняются только на этом устройстве."); mode = "local"; });
+  monthsCol.onSnapshot(q => {
+    const next = {};
+    q.docs.forEach(d => { next[d.id] = (d.data().txs || []).slice(); });
+    for (const k in months) if (busy(k)) next[k] = months[k];    // keep my unsent edits
+    months = next;
+    if (!q.metadata.fromCache){ gotMonths = true; done(); }
+    cacheLocal(); render();
+  }, e => {});
+}
+
+/* ───────── categories and parser (same rules as Summa on the PC) ───────── */
+const BASE_EXP = ["Продукты","Кафе","Транспорт","Дом и связь","Подписки","Игры","Здоровье","Одежда","Развлечения","Техника","Подарки","Образование","Красота"];
+const BASE_INC = ["Зарплата","Подработка","Подарок"];
+const expCats = () => [...new Set([...BASE_EXP, ...(state.customExp || []), "Прочее"])];
+const incCats = () => [...new Set([...BASE_INC, ...(state.customInc || []), "Прочий доход"])];
+const isIncCat = c => incCats().includes(c);
+const DICT = {
+  "Продукты": ["продукт","продуктов","гастроном","минимаркет","mini","market","супермаркет","магазин","дукон","do'kon","оптом","grocery","korzinka","корзинк","makro","макро","havas","хавас","magnum","магнум","baraka","bazar","базар","рынок","бозор","galmart","галмарт","anvar","анвар","ramstore","spar","спар","small","маркет","хлеб","хлебушк","батон","булк","булочк","лепешк","нон","non","лаваш пачк","молок","молоч","сут","кефир","йогурт","творог","сметан","ряженк","айран","сливк","сыр","сырок","масло","масл","маргарин","яйц","мяс","фарш","говядин","баранин","свинин","гушт","go'sht","курица","куриц","окорочк","филе","рыб","колбас","колбаск","сосиск","сардельк","пельмен","вареник","манты замороз","овощ","фрукт","картош","лук","помидор","томат","огур","морков","капуст","свекл","зелен","укроп","петрушк","чеснок","перец","баклажан","кабачк","банан","яблок","апельсин","мандарин","виноград","арбуз","дын","груш","лимон","киви","гранат","хурм","персик","абрикос","клубник","ягод","рис","греч","крупа","мука","макарон","спагетти","овсянк","хлопь","мюсли","сахар","соль ","специ","приправ","кетчуп","майонез","соус","уксус","чай ","чай пачк","кофе в зернах","молотый кофе","растворимый кофе","какао порошок","вода","минералк","сок","газировк","газвод","лимонад","кола","cola","кока","coca","pepsi","пепси","fanta","фанта","sprite","спрайт","напит","энергетик","flash","red bull","пиво","вино","слад","сладк","сладост","сладен","вкусняш","конфет","шоколад","шоколадк","печень","пряник","вафл","торт","тортик","пирожн","мороженк","пломбир","эскимо","кекс","зефир","мармелад","халва","нават","парварда","мед ","варень","джем","снек","снэк","чипс","сухарик","крекер","орех","семечк","попкорн","сухофрукт","изюм","курт","snickers","сникерс","twix","твикс","mars","марс","bounty","баунти","milka","милка","kinder","киндер","nestle","нестле","lays","лейс","pringles","принглс","жвачк","жевательн","bread","milk","water","snack","eggs"],
+  "Кафе": ["кафе","кафешк","cafe","кофейн","кофейк","кофе","coffee","капучино","латте","американо","эспрессо","раф ","мокко","чашка кофе","кофе с собой","ресторан","столов","буфет","чайхан","фастфуд","fast food","перекус","ланч","lunch","бизнес ланч","обед","ужин","завтрак","полдник","бар ","паб","pub","плов","ош ","osh","шорп","шурп","лагман","манты","manti","самса","сомса","самбус","чучвар","димлам","нарын","казан кабоб","шашлык","кабоб","kabob","бешбармак","баурсак","куырдак","шаурм","лаваш","донер","кебаб","kebab","бургер","burger","хот дог","хотдог","пицц","pizza","пиццер","суши","роллы","хинкал","хачапур","пельменн","суп ","kfc","кфс","evos","эвос","oqtepa","октепа","maxway","максвей","feed up","feedup","bellissimo","беллиссимо","dodo","додо","papa john","папа джонс","chopar","чопар","safia","сафия","les ailes","mcdonald","макдон","burger king","бургер кинг","starbucks","старбакс","доставка еды","express24","экспресс24","wolt","волт","glovo","глово","yandex eda","яндекс еда","uzum tezkor","chocofood","шокофуд","мороженое","десерт"],
+  "Транспорт": ["такси","taxi","yandex go","яндекс","яндекс такси","yandex taxi","mytaxi","uklon","indriver","индрайвер","индрайв","bolt","болт ","метро","автобус","маршрут","трамва","троллейбус","проезд","onay","онай","электричк","поезд","жд ","вокзал","afrosiyob","самолет","авиабилет","аэропорт","аэроэкспресс","бензин","заправк","лукойл","lukoil","метан","пропан","солярк","дизел","газ машин","парковк","мойк","автомойк","шиномонтаж","техосмотр","осаго","запчаст","автосервис","ремонт машин","штраф","каршеринг","самокат"],
+  "Дом и связь": ["интернет","wi fi","wifi","вайфай","свет","свет за","электричеств","электроэнерг","коммунал","коммуналк","квартплат","жкх","отоплен","водоснаб","газ за","за газ","вода за","мусор","домофон","лифт","аренд","квартир","связь","баланс телефон","пополнил телефон","пополнение телефон","мобильн","роуминг","симк","сим ","uzmobile","beeline","билайн","ucell","юселл","mobiuz","мобиуз","humans","uzonline","turon","uztelecom","узтелеком","kcell","кселл","tele2","теле2","altel","алтел","kazakhtelecom","казахтелеком","телевиден","кабельн тв","мебель","посуд","кастрюл","сковород","тарелк","кружк","бытов","ремонт","хозтовар","сантехник","электрик","инструмент","краск","обои","порошок","стирк","химчистк","шампунь","мыло","зубная паст","туалетн","салфетк","губк","моющ","чистящ","пакет","постельн","полотенц","подушк","одеял","штор","ковер","лампочк"],
+  "Подписки": ["подписк","подписочк","subscription","premium","премиум","spotify","спотифай","netflix","нетфликс","youtube","ютуб","apple","apple music","apple tv","icloud","google one","google play","yandex plus","яндекс плюс","yandex music","яндекс музык","кинопоиск","okko","ivi","boom","zvuk","chatgpt","openai","claude","gemini","copilot","midjourney","notion","figma","adobe","canva","dropbox","vpn","впн","nitro","telegram premium","телеграм премиум","game pass","ps plus","ea play","disney","hbo","prime video","amazon prime"],
+  "Игры": ["steam","стим","игр","игров","гейм","game","донат","robux","робукс","roblox","роблокс","uc ","pubg","valorant","playstation","xbox","epic games","genshin","brawl","гемы","скин","battle pass","батл пасс","minecraft","fortnite","standoff","dota","дота","cs2","csgo","counter strike","mobile legends","mlbb","free fire","фри фаер","warface","world of tanks","танки","gta","гта","cyberpunk","nintendo","компьютерный клуб","компклуб","киберклуб","кибер клуб","cyber club","игровой клуб"],
+  "Здоровье": ["аптек","аптечк","apteka","лекарств","таблетк","сироп","капли","мазь","бинт","пластыр","градусник","витамин","бады","омега","протеин","креатин","спортпит","парацетамол","ибупрофен","нурофен","цитрамон","анальгин","но шпа","антибиотик","врач","доктор","терапевт","педиатр","гинеколог","окулист","оптик","линз","стоматолог","зуб","анализ","узи","мрт","рентген","прививк","вакцин","клиник","больниц","поликлиник","медцентр","медицин","лечени","госпитал","травмпункт","массаж","спортзал","фитнес","зал ","тренажер","бассейн","йога","абонемент в зал","спорт"],
+  "Одежда": ["одежд","кроссовк","ботинк","туфл","сапог","кед","тапк","тапочк","обувь","футболк","рубашк","джинс","брюк","шорт","юбк","платье","платья","платьиц","пиджак","костюм","свитер","кофт","худи","толстовк","спортивк","куртк","пальто","шапк","шарф","перчатк","ремень","сумк","рюкзак","носк","белье","трусы","пижам","zara","adidas","nike","puma","reebok","new balance","uniqlo","koton","mango","bershka","lc waikiki","lcw","defacto","shein"],
+  "Развлечения": ["кино","кинотеатр","фильм","cinema","imax","боулинг","клуб","ночной клуб","концерт","фестивал","вечеринк","дискотек","стендап","stand up","парк","аквапарк","зоопарк","цирк","аттракцион","батут","картинг","тир ","пейнтбол","квест","караоке","бильярд","кальян","театр","музей","выставк","экскурс","отдых","отпуск","путешеств","тур ","гостиниц","отель","hotel","хостел","airbnb","booking","сауна","баня","бани","хамам","прокат"],
+  "Техника": ["техник","электроник","телефон","смартфон","айфон","iphone","samsung","xiaomi","redmi","ipad","планшет","macbook","ноутбук","компьютер","пк ","airpods","эйрподс","наушник","смарт час","монитор","телевизор","приставк","геймпад","джойстик","ssd","hdd","видеокарт","процессор","материнск","блок питания","кулер","оперативк","мышь","мышк","клавиатур","колонк","микрофон","веб камер","роутер","принтер","картридж","флешк","зарядк","кабель","чехол","защитное стекло","power bank","павербанк","батарейк","холодильник","стиральн","пылесос","микроволнов","электрочайник","фен","утюг","кондиционер","обогревател","вентилятор","mediapark","медиапарк","texnomart","технодом","technodom","sulpak","сулпак","alser"],
+  "Подарки": ["подарок","подарк","подарочн","сувенир","цветы","букет","gift","открытк","на день рождения","свадьб","на той","игрушк","воздушные шары"],
+  "Образование": ["курс","обучени","урок","занят","лекци","семинар","тренинг","вебинар","экзамен","ielts","toefl","sat ","duolingo","skillbox","stepik","английск","книг","учеб","учебник","методичк","репетитор","udemy","coursera","школ","универ","контракт","детсад","садик","кружок","секци","тетрад","ручк","канцеляр","распечатк","печать","ксерокс"],
+  "Красота": ["барбер","стрижк","парикмахер","космет","косметолог","маникюр","педикюр","салон","бров","ресниц","депиляц","эпиляц","спа ","spa ","макияж","тушь","помад","духи","парфюм","крем","сыворотк","лосьон","дезодорант","бритв","пена для бритья"],
+  "Зарплата": ["зарплат","зп","аванс","оклад","премия","maosh","получк","salary","оплата труда"],
+  "Подработка": ["подработ","фриланс","freelance","заказ","халтур","гонорар","чаевые"],
+  "Подарок": ["подарили","дали денег","дарили"],
+  "Прочий доход": ["кэшбэк","кешбек","cashback","вернули","возврат","продал","продали","продажа","проценты","дивиденд","депозит","компенсац","выигр"]
+};
+const norm = s => (s || "").toLowerCase().replace(/ё/g, "е").replace(/[^\p{L}\p{N}'\- ]/gu, " ").replace(/\s+/g, " ").trim();
+function guess(title){
+  const t = norm(title); if (!t) return null;
+  const L = state.learned || {};
+  if (L[t]) return [L[t], "запомнил"];
+  for (const k in L) if (k.length >= 3 && (" " + t + " ").includes(" " + k + " ")) return [L[k], "запомнил"];
+  const p = " " + t.replace(/-/g, " ") + " ";
+  // 1) a word that starts like a keyword («сладенькое» ← «слад»); the longest keyword wins («яндекс еда» is a cafe, not a taxi)
+  let best = null, bestLen = 0;
+  for (const cat in DICT) for (const kw of DICT[cat]){
+    const k = kw.trimEnd(), trailing = kw.endsWith(" ");
+    if (k.length <= bestLen || p.indexOf(" " + k) < 0) continue;
+    if (trailing && p.indexOf(" " + k + " ") < 0) continue;
+    best = cat; bestLen = k.length;
+  }
+  if (best) return [best, "словарь"];
+  // 2) a typo: «шоколат», «таксы» — one wrong letter (two in long words), the first letter right
+  let bestD = 9; bestLen = 0;
+  for (const w of p.split(" ").filter(Boolean)){
+    if (w.length < 4) continue;
+    for (const cat in DICT) for (const kw of DICT[cat]){
+      if (kw.length < 5 || kw.includes(" ") || kw[0] !== w[0]) continue;
+      const allow = kw.length >= 8 ? 2 : 1;
+      let d = 9;
+      for (let n = kw.length - 1; n <= kw.length + 1; n++) if (n >= 4 && n <= w.length) d = Math.min(d, typos(w.slice(0, n), kw));
+      if (d > allow || d > bestD || (d === bestD && kw.length <= bestLen)) continue;
+      best = cat; bestD = d; bestLen = kw.length;
+    }
+  }
+  return best ? [best, "похоже"] : null;
+}
+function typos(a, b){
+  const d = []; for (let i = 0; i <= a.length; i++){ d[i] = [i]; } for (let j = 0; j <= b.length; j++) d[0][j] = j;
+  for (let i = 1; i <= a.length; i++) for (let j = 1; j <= b.length; j++){
+    const c = a[i - 1] === b[j - 1] ? 0 : 1;
+    d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + c);
+    if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) d[i][j] = Math.min(d[i][j], d[i - 2][j - 2] + 1);
+  }
+  return d[a.length][b.length];
+}
+function learn(title, cat){ const t = norm(title); if (t){ state.learned = state.learned || {}; state.learned[t] = cat; } }
+const AMOUNT = /(\$\s*)?(\d{1,3}(?:[  ]\d{3})+(?:[.,]\d+)?|\d+(?:[.,]\d+)?)\s*(тенге|теңге|тг|₸|kzt|тысяч[аи]?|тыс\.?|млн|mln|к|k|т(?![а-яё])|м(?![а-яё])|m(?![a-z])|\$|usd|долл[а-я]*|сум[а-я]*|sum|so'm|сўм)?/gi;
+function parseOne(part){
+  let s = part.trim(); const p = { cur: "UZS", income: false, yesterday: false };
+  if (s.startsWith("+")){ p.income = true; s = s.slice(1).trim(); }
+  if (/(^|\s)вчера(\s|$)/i.test(s)){ p.yesterday = true; s = s.replace(/(^|\s)вчера(\s|$)/gi, " ").trim(); }
+  let best = null; for (const m of s.matchAll(AMOUNT)) best = m;
+  if (!best) return null;
+  const v = parseFloat(best[2].replace(/[  ]/g, "").replace(",", "."));
+  if (!(v > 0)) return null;
+  const unit = (best[3] || "").toLowerCase();
+  const isUsd = !!best[1] || unit === "$" || unit === "usd" || unit.startsWith("долл");
+  const isKzt = unit === "тенге" || unit === "теңге" || unit === "тг" || unit === "₸" || unit === "kzt";
+  const isSum = unit.startsWith("сум") || unit === "sum" || unit === "so'm" || unit === "сўм";
+  let mult = unit.startsWith("тыс") || unit === "к" || unit === "k" || unit === "т" ? 1000 : unit === "млн" || unit === "mln" || unit === "м" || unit === "m" ? 1e6 : 1;
+  const cur = isUsd ? "USD" : isKzt ? "KZT" : isSum ? "UZS" : mainCur();
+  if (cur === "USD"){ p.cur = "USD"; p.orig = Math.round(v * mult * 100) / 100; p.amount = p.orig * state.rate; }
+  else if (cur === "KZT"){ p.cur = "KZT"; p.orig = Math.round(v * mult * 100) / 100; p.amount = Math.round(p.orig * (state.kzt || 26)); }
+  else {
+    if (mult === 1 && !isSum && v < 1000) mult = 1000;          // «кофе 25» = 25 000 сум
+    p.amount = Math.round(v * mult); p.orig = p.amount;
+  }
+  let title = (s.slice(0, best.index) + " " + s.slice(best.index + best[0].length)).replace(/\s+/g, " ").trim().replace(/^[\s\-—:.]+|[\s\-—:.]+$/g, "");
+  if (!title) title = p.income ? "Доход" : "Без названия";
+  p.title = title[0].toUpperCase() + title.slice(1);
+  const g = guess(title);
+  let cat = g && g[0], src = g && g[1];
+  if (cat && isIncCat(cat)) p.income = true;
+  if (!cat){ cat = p.income ? "Прочий доход" : "Прочее"; src = "не знаю"; }
+  else if (p.income && !isIncCat(cat)) cat = "Прочий доход";
+  p.cat = cat; p.src = src;
+  return p;
+}
+const parse = text => (text || "").split(/[;\n\r]+|,(?=\s*[^\d\s])/).map(x => x.trim()).filter(Boolean).map(parseOne).filter(Boolean);
+const parseAmount = str => parseOne("x " + (str || "").trim());
+
+/* ───────── domain ───────── */
+function addTx(tx){ const ym = ymOf(new Date(tx.t)); (months[ym] = months[ym] || []).push(tx); save(ym); return tx; }
+function removeTx(tx){ const ym = ymOf(new Date(tx.t)); months[ym] = (months[ym] || []).filter(x => x.id !== tx.id); save(ym); }
+function catIndex(ym){
+  const sums = {}; monthTx(ym).filter(t => !t.income).forEach(t => sums[t.cat] = (sums[t.cat] || 0) + t.amount);
+  const order = Object.keys(sums).sort((a, b) => sums[b] - sums[a]); const map = {}; order.forEach((c, i) => map[c] = Math.min(i, 5)); return map;
+}
+const catColor = (cat, map) => "var(--s" + (map && cat in map ? map[cat] : 5) + ")";
+const curYm = () => ymOf(new Date());
+const dueDate = day => { const n = new Date(); return new Date(n.getFullYear(), n.getMonth(), Math.min(Math.max(1, day), daysIn(curYm()))); };
+const today0 = () => { const n = new Date(); return new Date(n.getFullYear(), n.getMonth(), n.getDate()); };
+const isDue = (day, last) => today0() >= dueDate(day) && last !== curYm();
+const canAsk = x => !x.snooze || x.snooze <= todayStr();
+function nextDate(day, last){
+  let d = dueDate(day);
+  if (d < today0() || last === curYm()){ const n = new Date(); const y = n.getFullYear(), m = n.getMonth() + 1; d = new Date(y, m, Math.min(day, new Date(y, m + 1, 0).getDate())); }
+  return d;
+}
+const subUzs = s => toUzs(s);
+const expectedIncome = () => state.incomes.filter(i => i.lastGot !== curYm()).reduce((a, i) => a + subUzs(i), 0);
+const plannedIncome = () => state.incomes.reduce((a, i) => a + subUzs(i), 0);
+const daysTo = d => Math.round((d - today0()) / 864e5);
+const whenText = d => { const k = daysTo(d); return k === 0 ? "сегодня" : k === 1 ? "завтра" : k < 7 && k > 0 ? "через " + k + " дн." : dayTitle(d); };
+const priceText = s => s.cur === "USD" ? usd(s.orig) : s.cur === "KZT" ? tg(s.orig) : fmt(s.orig) + " сум";
+
+/* ───────── toast ───────── */
+let toastTimer;
+function toast(text, undo){
+  document.querySelectorAll(".toast").forEach(t => t.remove());
+  const t = h("div", { class: "toast", role: "status" }, h("span", { text }));
+  if (undo) t.append(h("button", { text: "Отменить", onclick: () => { t.remove(); undo(); render(); } }));
+  document.body.append(t);
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => t.remove(), undo ? 6000 : 3200);
+}
+
+/* ───────── sheet (bottom panel for forms) ───────── */
+function sheet(title, build, onSave, opts){
+  opts = opts || {};
+  const err = h("div", { class: "err" });
+  const body = h("div");
+  const close = () => { scrim.remove(); document.removeEventListener("keydown", esc); };
+  const esc = e => { if (e.key === "Escape") close(); };
+  const acts = h("div", { class: "acts" });
+  if (opts.onDelete) acts.append(h("button", { class: "btn danger", type: "button", text: opts.deleteText || "Удалить", onclick: () => { opts.onDelete(); close(); render(); } }));
+  if (onSave) acts.append(h("button", { class: "btn primary", type: "submit", text: opts.saveText || "Сохранить" }));
+  else acts.append(h("button", { class: "btn ghost", type: "button", text: "Закрыть", onclick: close }));
+  const form = h("form", { onsubmit: e => { e.preventDefault(); if (!onSave) return close(); const p = onSave(); if (p){ err.textContent = p; return; } close(); render(); } }, body, err, acts);
+  const box = h("div", { class: "sheet", role: "dialog", "aria-modal": "true", "aria-label": title }, h("div", { class: "grab" }), h("h3", { text: title }), form);
+  const scrim = h("div", { class: "scrim", onclick: e => { if (e.target === scrim) close(); } }, box);
+  build(body, close);
+  document.body.append(scrim); document.addEventListener("keydown", esc);
+  const first = body.querySelector("input:not([type=hidden])"); if (first && !opts.noFocus) setTimeout(() => first.focus(), 60);
+  return close;
+}
+function field(host, label, value, placeholder, attrs){
+  const id = "f" + uid8();
+  host.append(h("label", { for: id, text: label }));
+  const inp = h("input", Object.assign({ class: "field", id, value: value == null ? "" : value, placeholder: placeholder || "" }, attrs || {}));
+  host.append(inp); return inp;
+}
+function picker(host, label, options, value){
+  const id = "f" + uid8();
+  host.append(h("label", { for: id, text: label }));
+  const sel = h("select", { class: "field", id }, options.map(o => h("option", { value: o, selected: o === value, text: o })));
+  host.append(sel); return sel;
+}
+function toggle(host, label, items, index, onPick){
+  if (label) host.append(h("label", { text: label }));
+  const wrap = h("div", { class: "toggle" });
+  const btns = items.map((t, i) => h("button", { type: "button", "aria-pressed": String(i === index), text: t, onclick: () => { btns.forEach((b, k) => b.setAttribute("aria-pressed", String(k === i))); onPick(i); } }));
+  wrap.append(...btns); host.append(wrap); return wrap;
+}
+
+/* ───────── home ───────── */
+function commit(){
+  const inp = $("entry"); const items = parse(inp.value);
+  if (!items.length){ if (inp.value.trim()) toast("Не нашёл сумму. Пример: " + examples()[0]); return; }
+  const now = new Date(); const added = [];
+  for (const p of items){
+    const d = p.yesterday ? new Date(now.getTime() - 864e5) : now;
+    added.push(addTx({ id: uid8(), t: d.getTime(), title: p.title, cat: p.cat, amount: p.amount, orig: p.orig, cur: p.cur, income: p.income, src: p.src }));
+  }
+  inp.value = ""; renderPreview();
+  const warn = limitWarning(added);
+  toast((added.length === 1 ? "Добавлено: " + added[0].title + " · " + added[0].cat : "Добавлено записей: " + added.length) + (warn ? " · ⚠ " + warn : ""),
+    () => added.forEach(removeTx));
+  render();
+}
+function limitWarning(added){
+  const ym = curYm(); const msgs = [];
+  const cats = [...new Set(added.filter(t => !t.income && ymOf(new Date(t.t)) === ym).map(t => t.cat))];
+  for (const c of cats){
+    const b = state.budgets.find(x => x.cat === c); if (!b || !(b.limit > 0)) continue;
+    const after = monthTx(ym).filter(t => !t.income && t.cat === c).reduce((a, t) => a + t.amount, 0);
+    const before = after - added.filter(t => !t.income && t.cat === c).reduce((a, t) => a + t.amount, 0);
+    const f0 = before / b.limit, f1 = after / b.limit;
+    if (f1 > 1 && f0 <= 1) msgs.push("лимит «" + c + "» превышен на " + money(after - b.limit));
+    else if (f1 >= .8 && f0 < .8) msgs.push("«" + c + "»: " + Math.round(f1 * 100) + "% лимита");
+  }
+  return msgs.join("; ");
+}
+function renderPreview(){
+  const box = $("preview"); box.replaceChildren();
+  const items = parse($("entry").value);
+  $("quick").hidden = $("entry").value.trim().length > 0;
+  if (!items.length) return;
+  box.append(h("span", { class: "tiny muted", text: "Понял так:" }));
+  for (const p of items){
+    box.append(h("span", { class: "chip" }, p.title + " → " + p.cat + " · " + (p.income ? "+" : "") + (p.cur === "UZS" ? fmt(p.amount) + " сум" : orig(p)) + (p.yesterday ? " · вчера" : "")));
+  }
+}
+function renderQuick(){
+  const box = $("quick"); box.replaceChildren();
+  const since = Date.now() - 60 * 864e5; const groups = {};
+  allTx().filter(t => !t.income && t.t >= since && t.src !== "подписка").forEach(t => { const k = t.title.trim().toLowerCase(); (groups[k] = groups[k] || []).push(t); });
+  const top = Object.values(groups).filter(g => g.length >= 2).sort((a, b) => b.length - a.length || Math.max(...b.map(t => t.t)) - Math.max(...a.map(t => t.t))).slice(0, 6);
+  if (!top.length){
+    // first visit: examples to tap, clearly marked as examples
+    box.append(h("span", { class: "tiny muted", text: "Например:" }));
+    examples().forEach(ex => box.append(h("button", { class: "chip", type: "button", text: ex, onclick: () => fill(ex) })));
+    return;
+  }
+  box.append(h("span", { class: "tiny muted", text: "Часто:" }));
+  const map = catIndex(curYm());
+  for (const g of top){
+    const recent = g.sort((a, b) => b.t - a.t).slice(0, 5); const last = recent[0];
+    let amt;
+    if (last.cur === "USD") amt = "$" + last.orig;
+    else if (last.cur === "KZT") amt = fmt(last.orig) + " тг";
+    else if (mainCur() !== "UZS") amt = fmt(last.amount) + " сум";
+    else { const s = recent.map(t => t.amount).sort((a, b) => a - b); let typ = Math.round(s[Math.floor(s.length / 2)] / 1000) * 1000 || last.amount;
+      amt = typ >= 1e6 ? String(+(typ / 1e6).toFixed(2)) + " млн" : typ % 1000 === 0 ? String(typ / 1000) : typ + " сум"; }
+    const text = last.title + " " + amt;
+    box.append(h("button", { class: "chip", type: "button", onclick: () => fill(text) }, h("i", { style: "background:" + catColor(last.cat, map) }), text));
+  }
+}
+function fill(text){ const inp = $("entry"); inp.value = inp.value.trim() ? inp.value.trim() + ", " + text : text; inp.focus(); renderPreview(); }
+
+function renderAsks(){
+  const box = $("asks"); box.replaceChildren();
+  state.subs.filter(s => isDue(s.day, s.lastPaid) && canAsk(s)).forEach(s => {
+    box.append(h("div", { class: "card ask" },
+      h("div", { class: "q", text: s.name + ": оплатил?" }),
+      h("div", { class: "small muted", text: (daysTo(dueDate(s.day)) === 0 ? "Сегодня" : dayTitle(dueDate(s.day))) + " день оплаты · " + priceText(s) }),
+      h("div", { class: "acts" },
+        h("button", { class: "btn primary sm", text: "Да, записать", onclick: () => {
+          const d = dueDate(s.day); const t = addTx({ id: uid8(), t: (daysTo(d) === 0 ? new Date() : new Date(d.getTime() + 12 * 36e5)).getTime(), title: s.name, cat: s.cat || "Подписки", amount: subUzs(s), orig: s.orig, cur: s.cur, income: false, src: "подписка" });
+          s.lastPaid = curYm(); s.snooze = null; save("state"); toast("Записано: " + s.name + " · " + orig(t), () => { removeTx(t); s.lastPaid = null; save("state"); }); render(); } }),
+        h("button", { class: "btn ghost sm", text: "Напомни завтра", onclick: () => { s.snooze = dayKey(new Date(Date.now() + 864e5)); save("state"); render(); } }),
+        h("button", { class: "btn ghost sm", text: "Не платил", onclick: () => { s.lastPaid = curYm(); s.snooze = null; save("state"); render(); } }))));
+  });
+  state.incomes.filter(i => isDue(i.day, i.lastGot) && canAsk(i)).forEach(i => {
+    const amt = h("input", { class: "field", value: inputOf(i, i.orig), "aria-label": "Сколько пришло", style: "margin-top:10px" });
+    box.append(h("div", { class: "card ask" },
+      h("div", { class: "q", text: i.name + ": пришла?" }),
+      h("div", { class: "small muted", text: (daysTo(dueDate(i.day)) === 0 ? "Сегодня" : dayTitle(dueDate(i.day))) + " день выплаты. Сумму можно поправить." }),
+      amt,
+      h("div", { class: "acts" },
+        h("button", { class: "btn primary sm", text: "Да, записать", onclick: () => {
+          const p = parseAmount(amt.value); if (!p){ toast("Напиши сумму, например 7 млн"); return; }
+          const d = dueDate(i.day); const t = addTx({ id: uid8(), t: (daysTo(d) === 0 ? new Date() : new Date(d.getTime() + 12 * 36e5)).getTime(), title: i.name, cat: i.cat || "Зарплата", amount: p.amount, orig: p.orig, cur: p.cur, income: true, src: "доход" });
+          i.lastGot = curYm(); i.snooze = null; save("state"); toast("Доход записан: +" + orig(t), () => { removeTx(t); i.lastGot = null; save("state"); }); render(); } }),
+        h("button", { class: "btn ghost sm", text: "Спроси завтра", onclick: () => { i.snooze = dayKey(new Date(Date.now() + 864e5)); save("state"); render(); } }),
+        h("button", { class: "btn ghost sm", text: "Не будет", onclick: () => { i.lastGot = curYm(); i.snooze = null; save("state"); render(); } }))));
+  });
+}
+function renderHero(){
+  const ym = curYm(), tx = monthTx(ym);
+  const spent = tx.filter(t => !t.income).reduce((a, t) => a + t.amount, 0);
+  const got = tx.filter(t => t.income).reduce((a, t) => a + t.amount, 0);
+  const exp = expectedIncome();
+  const now = new Date(), left = daysIn(ym) - now.getDate() + 1;
+  const subsLeft = state.subs.filter(s => isDue(s.day, s.lastPaid) || (nextDate(s.day, s.lastPaid).getMonth() === now.getMonth() && nextDate(s.day, s.lastPaid) > today0())).reduce((a, s) => a + subUzs(s), 0);
+  const rest = got + exp - spent;
+  const perDay = (rest - subsLeft) / left;
+  const budget = state.budgets.reduce((a, b) => a + b.limit, 0);
+  const limitedSpent = tx.filter(t => !t.income && state.budgets.some(b => b.cat === t.cat)).reduce((a, t) => a + t.amount, 0);
+  const box = $("hero"); box.replaceChildren();
+  box.append(h("div", { class: "lbl", text: "Потрачено · " + MONTHS[now.getMonth()].toLowerCase() }));
+  box.append(h("div", { class: "big num" }, num(spent), h("small", { text: unitWord() })));
+  let line;
+  if (got + exp <= 0) line = h("div", { class: "small muted", style: "margin-top:6px" }, "Впиши доход во вкладке «Планы» — здесь появится, сколько можно тратить в день.");
+  else if (perDay <= 0) line = h("div", { class: "small bad", style: "margin-top:6px", text: "Расходы больше доходов — до конца месяца лучше притормозить." });
+  else line = h("div", { class: "small", style: "margin-top:6px" }, "Можно тратить ", h("b", { class: "num", text: money(perDay) }), " в день · осталось " + left + " дн.");
+  box.append(line);
+  if (budget > 0){
+    const f = limitedSpent / budget;
+    box.append(h("div", { class: "meter", title: "Лимиты на месяц" }, h("i", { class: f > 1 ? "bad" : f > .8 ? "warn" : "", style: "width:" + Math.min(100, f * 100) + "%" })));
+    box.append(h("div", { class: "tiny muted", style: "margin-top:4px", text: "Лимиты: " + short(limitedSpent) + " из " + short(budget) }));
+  }
+  box.append(h("div", { class: "trio" },
+    h("div", {}, h("span", { class: "lbl", text: "Доход" }), h("b", { class: "num good", text: got > 0 ? "+" + short(got) : "—" })),
+    h("div", {}, h("span", { class: "lbl", text: "Остаток" }), h("b", { class: "num" + (rest < 0 ? " bad" : ""), text: (got + exp) > 0 ? (rest < 0 ? "−" : "") + short(Math.abs(rest)) : "—" })),
+    h("div", {}, h("span", { class: "lbl", text: "Сегодня" }), h("b", { class: "num", text: short(tx.filter(t => !t.income && dayKey(new Date(t.t)) === todayStr()).reduce((a, t) => a + t.amount, 0)) }))));
+}
+function txRow(t, map){
+  const d = new Date(t.t);
+  return h("button", { class: "tx", type: "button", onclick: () => editTx(t) },
+    h("span", { class: "dot", style: "background:" + (t.income ? "var(--good)" : catColor(t.cat, map)) }, (t.cat || "?")[0]),
+    h("span", { class: "t" }, h("b", { text: t.title }), h("span", { text: t.cat + " · " + pad(d.getHours()) + ":" + pad(d.getMinutes()) })),
+    h("span", { class: "a " + (t.income ? "good" : ""), text: (t.income ? "+" : "") + orig(t) }));
+}
+function renderRecent(){
+  const box = $("recent"); box.replaceChildren();
+  const list = allTx().sort((a, b) => b.t - a.t).slice(0, 8);
+  if (!list.length){ box.append(h("div", { class: "empty", text: "Пока пусто. Напиши трату в поле выше — например «кофе 25» — и нажми «Добавить»." })); return; }
+  const map = catIndex(curYm()); list.forEach(t => box.append(txRow(t, map)));
+}
+
+/* ───────── list ───────── */
+function segNav(host, ym, onShift){
+  host.replaceChildren(
+    h("button", { class: "iconbtn", "aria-label": "Предыдущий месяц", onclick: () => onShift(-1) }, chevron(-1)),
+    h("h2", { text: monthTitle(ym) }),
+    h("button", { class: "iconbtn", "aria-label": "Следующий месяц", disabled: ym >= curYm(), style: ym >= curYm() ? "opacity:.3" : "", onclick: () => { if (ym < curYm()) onShift(1); } }, chevron(1)));
+}
+function chevron(dir){ const s = document.createElementNS("http://www.w3.org/2000/svg", "svg"); s.setAttribute("viewBox", "0 0 24 24"); s.setAttribute("fill", "none"); s.setAttribute("stroke", "currentColor"); s.setAttribute("stroke-width", "2"); s.setAttribute("stroke-linecap", "round");
+  const p = document.createElementNS("http://www.w3.org/2000/svg", "path"); p.setAttribute("d", dir < 0 ? "M15 6l-6 6 6 6" : "M9 6l6 6-6 6"); s.append(p); return s; }
+function renderList(){
+  const q = $("search").value.trim().toLowerCase();
+  const segBox = $("listSeg"); segBox.hidden = !!q;
+  segNav(segBox, ui.listYm, k => { ui.listYm = shiftYm(ui.listYm, k); renderList(); });
+  const box = $("txList"); box.replaceChildren();
+  let list;
+  if (q){
+    const all = allTx().filter(t => t.title.toLowerCase().includes(q) || (t.cat || "").toLowerCase().includes(q));
+    const se = all.filter(t => !t.income).reduce((a, t) => a + t.amount, 0);
+    box.append(h("div", { class: "small muted", style: "padding:2px 2px 6px", text: "Найдено: " + all.length + (se ? " · расходы " + money(se) : "") }));
+    list = all.sort((a, b) => b.t - a.t).slice(0, 300);
+  } else list = monthTx(ui.listYm).slice().sort((a, b) => b.t - a.t);
+  if (!list.length){ box.append(h("div", { class: "empty", text: q ? "Ничего не нашлось." : "За этот месяц записей нет." })); return; }
+  const map = catIndex(ui.listYm); let cur = null;
+  for (const t of list){
+    const d = new Date(t.t), k = dayKey(d);
+    if (k !== cur){
+      cur = k;
+      const sum = list.filter(x => !x.income && dayKey(new Date(x.t)) === k).reduce((a, x) => a + x.amount, 0);
+      const head = k === todayStr() ? "Сегодня" : k === dayKey(new Date(Date.now() - 864e5)) ? "Вчера" : dayTitle(d) + (d.getFullYear() !== new Date().getFullYear() ? " " + d.getFullYear() : "");
+      box.append(h("div", { class: "dayhead" }, h("span", { text: head }), h("span", { class: "num", text: sum ? money(sum) : "" })));
+    }
+    box.append(txRow(t, map));
+  }
+}
+function editTx(t){
+  let title, amount, when, cat;
+  const d = new Date(t.t);
+  const local = d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate()) + "T" + pad(d.getHours()) + ":" + pad(d.getMinutes());
+  sheet(t.income ? "Доход" : "Трата", body => {
+    title = field(body, "Название", t.title);
+    amount = field(body, "Сумма", inputOf(t, t.amount), "например 25, $10 или 500 тг");
+    when = field(body, "Когда", local, "", { type: "datetime-local" });
+    cat = picker(body, "Категория", t.income ? incCats() : expCats(), t.cat);
+  }, () => {
+    if (!title.value.trim()) return "Напиши название.";
+    const p = parseAmount(amount.value); if (!p) return "Не понял сумму. Пример: " + sample(25) + " или $10.";
+    const nt = new Date(when.value); if (isNaN(nt)) return "Укажи дату.";
+    const rate = (t.cur === p.cur && t.orig > 0 && t.cur !== "UZS") ? t.amount / t.orig : (p.cur === "KZT" ? (state.kzt || 26) : state.rate);
+    const oldYm = ymOf(new Date(t.t));
+    const changedCat = cat.value !== t.cat;
+    removeTx(t);
+    Object.assign(t, { title: title.value.trim(), cur: p.cur, orig: p.orig, amount: p.cur !== "UZS" ? Math.round(p.orig * rate) : p.amount, t: nt.getTime(), cat: cat.value });
+    if (changedCat){ t.src = "вручную"; learn(t.title, t.cat); save("state"); }
+    addTx(t); if (oldYm !== ymOf(nt)) save(oldYm);
+    return null;
+  }, { onDelete: () => { removeTx(t); toast("Удалено: " + t.title, () => addTx(t)); }, noFocus: true });
+}
+
+/* ───────── stats ───────── */
+function renderStats(){
+  const ym = ui.statYm, tx = monthTx(ym), prev = monthTx(shiftYm(ym, -1));
+  segNav($("statSeg"), ym, k => { ui.statYm = shiftYm(ui.statYm, k); renderStats(); });
+  const spent = tx.filter(t => !t.income).reduce((a, t) => a + t.amount, 0), inc = tx.filter(t => t.income).reduce((a, t) => a + t.amount, 0);
+  const pSpent = prev.filter(t => !t.income).reduce((a, t) => a + t.amount, 0);
+  const saved = inc - spent;
+  const tot = $("statTotals"); tot.replaceChildren(h("div", { class: "trio", style: "margin-top:0" },
+    h("div", {}, h("span", { class: "lbl", text: "Доходы" }), h("b", { class: "num good", text: inc ? "+" + short(inc) : "—" })),
+    h("div", {}, h("span", { class: "lbl", text: "Расходы" }), h("b", { class: "num", text: short(spent) })),
+    h("div", {}, h("span", { class: "lbl", text: saved >= 0 ? "Отложено" : "Перерасход" }), h("b", { class: "num " + (saved >= 0 ? "" : "bad"), text: inc ? short(Math.abs(saved)) : "—" }))));
+  const facts = [];
+  if (inc > 0 && saved > 0) facts.push("Сохранено " + Math.round(saved / inc * 100) + "% дохода.");
+  if (pSpent > 0){ const dd = (spent - pSpent) / pSpent * 100; facts.push("Расходы " + (dd >= 0 ? "выше" : "ниже") + " прошлого месяца на " + Math.abs(Math.round(dd)) + "%."); }
+  const big = tx.filter(t => !t.income).sort((a, b) => b.amount - a.amount)[0];
+  if (big) facts.push("Самая крупная трата: " + big.title + " — " + money(big.amount) + ".");
+  if (facts.length) tot.append(h("div", { class: "small muted", style: "margin-top:12px;display:flex;flex-direction:column;gap:4px" }, facts.map(f => h("span", { text: f }))));
+
+  // days chart, drawn to one scale
+  const n = daysIn(ym), vals = Array(n).fill(0);
+  tx.filter(t => !t.income).forEach(t => vals[new Date(t.t).getDate() - 1] += t.amount);
+  const max = Math.max(...vals, 1); const isCur = ym === curYm(); const td = new Date().getDate();
+  $("dayMax").textContent = max > 1 ? "макс. " + short(max) : "";
+  $("days").replaceChildren(...vals.map((v, i) => h("i", { class: (v === 0 ? "zero " : "") + (isCur && i + 1 === td ? "today" : ""), style: "height:" + (v === 0 ? 3 : Math.max(4, v / max * 100)) + "%", title: (i + 1) + ": " + fmt(v) })));
+
+  // categories
+  const sums = {}; tx.filter(t => !t.income).forEach(t => sums[t.cat] = (sums[t.cat] || 0) + t.amount);
+  const map = catIndex(ym); const cats = $("cats"); cats.replaceChildren();
+  const order = Object.keys(sums).sort((a, b) => sums[b] - sums[a]);
+  if (!order.length) cats.append(h("div", { class: "empty", text: "За этот месяц трат нет." }));
+  order.forEach(c => cats.append(h("div", { class: "cat" },
+    h("span", { class: "row" }, h("i", { style: "width:8px;height:8px;border-radius:2px;background:" + catColor(c, map) }), c),
+    h("span", { class: "num small" }, money(sums[c]) + " ", h("span", { class: "faint", text: Math.round(sums[c] / spent * 100) + "%" })),
+    h("span", { class: "bar" }, h("i", { style: "width:" + (sums[c] / sums[order[0]] * 100) + "%;background:" + catColor(c, map) })))));
+
+  // limits (always for the current month)
+  const lim = $("limits"); lim.replaceChildren();
+  const cm = monthTx(curYm()).filter(t => !t.income);
+  if (!state.budgets.length) lim.append(h("div", { class: "empty", text: "Задай лимит, например «Кафе 500 000 в месяц» — Summa предупредит на 80% и при превышении." }));
+  state.budgets.forEach(b => {
+    const s = cm.filter(t => t.cat === b.cat).reduce((a, t) => a + t.amount, 0), f = s / b.limit;
+    lim.append(h("button", { class: "cat", type: "button", style: "width:100%;text-align:left", onclick: () => limitForm(b) },
+      h("span", { text: b.cat }), h("span", { class: "num small " + (f > 1 ? "bad" : "muted"), text: short(s) + " / " + short(b.limit) }),
+      h("span", { class: "bar" }, h("i", { style: "width:" + Math.min(100, f * 100) + "%;background:" + (f > 1 ? "var(--bad)" : f > .8 ? "var(--warn)" : "var(--accent)") }))));
+  });
+}
+function limitForm(b){
+  let cat, amount;
+  sheet(b ? "Лимит: " + b.cat : "Новый лимит", body => {
+    cat = picker(body, "Категория", expCats(), b ? b.cat : "Кафе");
+    amount = field(body, "Сколько в месяц", b ? editVal(b.limit) : "", mainCur() === "UZS" ? "например 500 или 2.5 млн" : mainCur() === "KZT" ? "например 100 000" : "например 200", { inputmode: "decimal" });
+  }, () => {
+    const p = parseAmount(amount.value); if (!p) return "Напиши сумму, например " + sample(500) + ".";
+    const ex = state.budgets.find(x => x.cat === cat.value);
+    if (ex && ex !== b) return "Для этой категории лимит уже есть.";
+    if (!b){ b = { cat: "", limit: 0 }; state.budgets.push(b); }
+    b.cat = cat.value; b.limit = p.amount; save("state"); return null;
+  }, b ? { onDelete: () => { state.budgets = state.budgets.filter(x => x !== b); save("state"); } } : null);
+}
+
+/* ───────── plans ───────── */
+function renderPlans(){
+  const inc = $("incomes"); inc.replaceChildren();
+  const got = monthTx(curYm()).filter(t => t.income).reduce((a, t) => a + t.amount, 0), plan = plannedIncome();
+  if (!state.incomes.length && !got) inc.append(h("div", { class: "empty", text: "Впиши, сколько зарабатываешь: например «Зарплата, 7 млн, 5-го». В день выплаты Summa спросит, пришла ли она." }));
+  else {
+    inc.append(h("div", { style: "padding:8px 0 4px" }, h("div", { class: "between" }, h("b", { class: "num " + (got ? "good" : "muted"), style: "font-family:var(--f-display);font-size:20px", text: (got ? "+" : "") + money(got) + (mainCur() === "UZS" ? " сум" : "") }), h("span", { class: "tiny muted", text: plan ? "из " + short(plan) + " в месяц" : "в этом месяце" })),
+      plan ? h("div", { class: "meter" }, h("i", { class: "good", style: "width:" + Math.min(100, got / plan * 100) + "%" })) : null));
+    state.incomes.forEach(i => {
+      const due = isDue(i.day, i.lastGot), gotM = i.lastGot === curYm();
+      inc.append(h("button", { class: "item", type: "button", onclick: () => incomeForm(i) },
+        h("span", { class: "grow" }, h("b", { text: i.name }), h("span", { class: "tiny muted", text: i.day + "-го числа · " + (i.cat || "Зарплата") })),
+        h("span", { class: "pill " + (due ? "good" : gotM ? "good" : ""), text: due ? "пришла?" : gotM ? "✓ получено" : whenText(nextDate(i.day, i.lastGot)) }),
+        h("span", { class: "num small", style: "font-weight:600", text: priceText(i) })));
+    });
+  }
+  const subs = $("subs"); subs.replaceChildren();
+  if (!state.subs.length) subs.append(h("div", { class: "empty", text: "Spotify, интернет, связь: добавь один раз — в день оплаты Summa спросит «Оплатил?» и только тогда запишет трату." }));
+  state.subs.slice().sort((a, b) => (isDue(a.day, a.lastPaid) ? -1 : 0) - (isDue(b.day, b.lastPaid) ? -1 : 0) || nextDate(a.day, a.lastPaid) - nextDate(b.day, b.lastPaid)).forEach(s => {
+    const due = isDue(s.day, s.lastPaid), nd = nextDate(s.day, s.lastPaid), soon = daysTo(nd) <= (s.remind == null ? 2 : s.remind);
+    subs.append(h("button", { class: "item", type: "button", onclick: () => subForm(s) },
+      h("span", { class: "grow" }, h("b", { text: s.name }), h("span", { class: "tiny muted", text: s.day + "-го числа · " + (s.cat || "Подписки") })),
+      h("span", { class: "pill " + (due ? "bad" : soon ? "warn" : ""), text: due ? "оплатил?" : whenText(nd) }),
+      h("span", { class: "num small", style: "font-weight:600", text: priceText(s) })));
+  });
+  const debts = $("debts"); debts.replaceChildren();
+  const open = state.debts.filter(d => !d.closed);
+  if (!open.length) debts.append(h("div", { class: "empty", text: state.debts.length ? "Открытых долгов нет." : "Дал в долг или занял? Запиши, чтобы никто не забыл." }));
+  else {
+    const me = open.filter(d => !d.iOwe).reduce((a, d) => a + subUzs(d), 0), i = open.filter(d => d.iOwe).reduce((a, d) => a + subUzs(d), 0);
+    debts.append(h("div", { class: "trio", style: "grid-template-columns:1fr 1fr;margin:8px 0 4px" },
+      h("div", {}, h("span", { class: "lbl", text: "Мне должны" }), h("b", { class: "num good", text: me ? short(me) : "—" })),
+      h("div", {}, h("span", { class: "lbl", text: "Я должен" }), h("b", { class: "num " + (i ? "bad" : ""), text: i ? short(i) : "—" }))));
+    open.sort((a, b) => (a.due || "9999") < (b.due || "9999") ? -1 : 1).forEach(d => {
+      let sub = d.iOwe ? "я должен" : "мне должен", cls = "muted";
+      if (d.due){ const k = daysTo(new Date(d.due + "T00:00")); sub += " · " + (k < 0 ? "просрочен на " + (-k) + " дн." : k === 0 ? "срок сегодня" : "до " + dayTitle(new Date(d.due + "T00:00"))); if (k <= 1) cls = k < 0 ? "bad" : "warn"; }
+      debts.append(h("button", { class: "item", type: "button", onclick: () => debtForm(d) },
+        h("span", { class: "grow" }, h("b", { text: d.person }), h("span", { class: "tiny " + cls, text: sub })),
+        h("span", { class: "num small " + (d.iOwe ? "bad" : "good"), style: "font-weight:600", text: (d.iOwe ? "−" : "+") + priceText(d) })));
+    });
+  }
+}
+function incomeForm(i){
+  let name, amount, day, cat, monthly = true;
+  sheet(i ? i.name : "Доход", body => {
+    if (!i) toggle(body, "Как часто", ["Каждый месяц", "Один раз"], 0, k => { monthly = k === 0; dayWrap.hidden = !monthly; });
+    name = field(body, "Название", i ? i.name : "Зарплата", "Зарплата или Фриланс");
+    amount = field(body, "Сколько", i ? inputOf(i, i.orig) : "", "например 7 млн или $800");
+    var dayWrap = h("div"); body.append(dayWrap);
+    day = field(dayWrap, "Какого числа приходит", i ? i.day : 5, "1–31", { type: "number", min: 1, max: 31, inputmode: "numeric" });
+    cat = picker(body, "Категория", incCats(), i ? i.cat : "Зарплата");
+    body.append(h("p", { class: "hint", text: "Регулярный доход учитывается в остатке как ожидаемый, а в день выплаты Summa спросит «Пришла?». Разовый записывается сразу." }));
+  }, () => {
+    if (!name.value.trim()) return "Напиши название.";
+    const p = parseAmount(amount.value); if (!p) return "Напиши сумму: 7 млн или $800.";
+    if (!i && !monthly){ const t = addTx({ id: uid8(), t: Date.now(), title: name.value.trim(), cat: cat.value, amount: p.amount, orig: p.orig, cur: p.cur, income: true, src: "вручную" }); toast("Доход записан: +" + orig(t), () => removeTx(t)); return null; }
+    const d = +day.value; if (!(d >= 1 && d <= 31)) return "День месяца от 1 до 31.";
+    const isNew = !i;
+    if (isNew){ i = { id: uid8() }; state.incomes.push(i); if (monthTx(curYm()).some(t => t.income && t.cat === cat.value)) i.lastGot = curYm(); }
+    Object.assign(i, { name: name.value.trim(), orig: p.orig, cur: p.cur, day: d, cat: cat.value }); save("state"); return null;
+  }, i ? { onDelete: () => { state.incomes = state.incomes.filter(x => x !== i); save("state"); } } : null);
+}
+function subForm(s){
+  let name, amount, day, remind, cat;
+  sheet(s ? s.name : "Регулярный платёж", body => {
+    name = field(body, "Название", s ? s.name : "", "например Spotify");
+    amount = field(body, "Сумма", s ? inputOf(s, s.orig) : "", "120 или $5.99");
+    day = field(body, "Какого числа платить", s ? s.day : new Date().getDate(), "1–31", { type: "number", min: 1, max: 31, inputmode: "numeric" });
+    remind = field(body, "Показать заранее, за дней", s && s.remind != null ? s.remind : 2, "0–10", { type: "number", min: 0, max: 10, inputmode: "numeric" });
+    cat = picker(body, "Категория", expCats(), s ? s.cat || "Подписки" : "Подписки");
+    body.append(h("p", { class: "hint", text: "В день оплаты на главной появится вопрос «Оплатил?». Трата запишется только после «Да»." }));
+  }, () => {
+    if (!name.value.trim()) return "Напиши название.";
+    const p = parseAmount(amount.value); if (!p) return "Напиши сумму: " + sample(120) + " или $5.99.";
+    const d = +day.value; if (!(d >= 1 && d <= 31)) return "День месяца от 1 до 31.";
+    const r = +remind.value; if (!(r >= 0 && r <= 10)) return "От 0 до 10 дней.";
+    if (!s){ s = { id: uid8(), lastPaid: d < new Date().getDate() ? curYm() : null }; state.subs.push(s); }
+    Object.assign(s, { name: name.value.trim(), orig: p.orig, cur: p.cur, day: d, remind: r, cat: cat.value }); save("state"); return null;
+  }, s ? { onDelete: () => { state.subs = state.subs.filter(x => x !== s); save("state"); } } : null);
+}
+function debtForm(d){
+  let person, amount, due, note, iOwe = d ? d.iOwe : false;
+  sheet(d ? d.person : "Новый долг", body => {
+    toggle(body, "Кто кому", ["Мне должны", "Я должен"], iOwe ? 1 : 0, k => iOwe = k === 1);
+    person = field(body, "Кто", d ? d.person : "", "например Алишер");
+    amount = field(body, "Сколько", d ? inputOf(d, d.orig) : "", "500 или $100");
+    due = field(body, "Вернуть до (необязательно)", d ? d.due || "" : "", "", { type: "date" });
+    note = field(body, "Заметка (необязательно)", d ? d.note || "" : "", "за что, где договорились");
+    if (d) body.append(h("button", { class: "add", type: "button", style: "margin-top:14px", text: d.iOwe ? "Я вернул — закрыть" : "Мне вернули — закрыть",
+      onclick: () => { d.closed = true; save("state"); document.querySelector(".scrim").remove(); toast("Долг закрыт: " + d.person, () => { d.closed = false; save("state"); }); render(); } }));
+  }, () => {
+    if (!person.value.trim()) return "Напиши, кто.";
+    const p = parseAmount(amount.value); if (!p) return "Напиши сумму: " + sample(500) + " или $100.";
+    if (!d){ d = { id: uid8(), created: Date.now() }; state.debts.push(d); }
+    Object.assign(d, { person: person.value.trim(), orig: p.orig, cur: p.cur, iOwe, due: due.value || null, note: note.value.trim() }); save("state"); return null;
+  }, d ? { onDelete: () => { state.debts = state.debts.filter(x => x !== d); save("state"); }, noFocus: true } : null);
+}
+
+/* ───────── sync through the user's own GitHub: a secret gist with one encrypted file.
+   Same format and merge as Summa on the PC (src\Summa\Sync.cs): PBKDF2-SHA256 → AES-256-CBC + HMAC-SHA256,
+   and a three-way merge per record against what the gist looked like after this device's last sync. ───────── */
+const GH = { file: "summa-sync.enc", desc: "Summa sync (зашифровано)", iter: 200000, page: "https://github.com/settings/tokens/new?scopes=gist&description=Summa%20sync" };
+const GH_COLS = ["tx", "subs", "incomes", "debts", "jars", "budgets", "learned"], GH_SCAL = ["rate", "kzt", "rateDate", "customExp", "customInc"];
+function ghDefaults(){ return { token: "", pass: "", gist: "", last: "", error: "", on: false }; }
+var gh = (() => { try { return Object.assign(ghDefaults(), JSON.parse(localStorage.getItem("summa.gh") || "{}")); } catch (e) { return ghDefaults(); } })();
+var ghBusy = false, ghApplying = false, ghTimer = null, ghLastRun = 0, ghStarted = false;   // var: save() may run before this line
+function ghSave(){ try { localStorage.setItem("summa.gh", JSON.stringify(gh)); } catch (e) {} }
+const ghR = (x, n) => { const f = Math.pow(10, n); return Math.round((+x || 0) * f) / f; };
+const ghEmpty = () => { const c = {}; GH_COLS.forEach(k => c[k] = {}); return { c, s: {} }; };
+
+/* the shared form: the same field names as on the PC */
+function ghCanonOf(st, ms){
+  const d = ghEmpty(), c = d.c;
+  ["subs", "incomes", "debts", "jars"].forEach(k => (st[k] || []).forEach(x => { if (x && !x.id) x.id = uid8(); }));
+  Object.values(ms).flat().forEach(t => { if (t && t.id) c.tx[t.id] = { id: t.id, t: Math.round(+t.t), title: t.title || "", cat: t.cat || "", amount: ghR(t.amount, 2), orig: ghR(t.orig != null ? t.orig : t.amount, 4), cur: t.cur || "UZS", income: !!t.income, src: t.src || "" }; });
+  (st.subs || []).forEach(s => c.subs[s.id] = { id: s.id, name: s.name || "", cat: s.cat || "", orig: ghR(s.orig, 4), cur: s.cur || "UZS", day: +s.day || 0, lastPaid: s.lastPaid || null, remind: s.remind == null || s.remind === "" ? null : +s.remind, snooze: s.snooze || null });
+  (st.incomes || []).forEach(i => c.incomes[i.id] = { id: i.id, name: i.name || "", cat: i.cat || "", orig: ghR(i.orig, 4), cur: i.cur || "UZS", day: +i.day || 0, lastGot: i.lastGot || null, snooze: i.snooze || null });
+  (st.debts || []).forEach(x => c.debts[x.id] = { id: x.id, person: x.person || "", note: x.note || "", orig: ghR(x.orig, 4), cur: x.cur || "UZS", iOwe: !!x.iOwe, due: x.due || null, closed: !!x.closed, created: Math.round(+x.created || 0) });
+  (st.jars || []).forEach(j => c.jars[j.id] = { id: j.id, name: j.name || "", target: ghR(j.target, 2), saved: ghR(j.saved, 2), deadline: j.deadline || null });
+  (st.budgets || []).forEach(b => { if (b && b.cat) c.budgets[b.cat] = { cat: b.cat, limit: ghR(b.limit, 2) }; });
+  Object.keys(st.learned || {}).forEach(k => c.learned[k] = String(st.learned[k]));
+  d.s = { rate: ghR(st.rate, 4), kzt: ghR(st.kzt, 4), rateDate: st.rateDate || "", customExp: (st.customExp || []).map(String), customInc: (st.customInc || []).map(String) };
+  return d;
+}
+function ghApplyTo(doc, cur){
+  const st = Object.assign(JSON.parse(JSON.stringify(DEFAULTS)), JSON.parse(JSON.stringify(cur || {})));
+  const by = k => { const m = {}; (st[k] || []).forEach(x => { if (x && x.id) m[x.id] = x; }); return m; };
+  const vals = k => Object.values((doc.c || {})[k] || {});
+  ["subs", "incomes", "debts"].forEach(k => { const old = by(k); st[k] = vals(k).map(o => Object.assign({}, old[o.id] || {}, o)); });
+  st.jars = vals("jars").map(o => Object.assign({}, o));
+  st.budgets = vals("budgets").map(o => ({ cat: o.cat, limit: +o.limit || 0 }));
+  st.learned = Object.assign({}, (doc.c || {}).learned || {});
+  const s = doc.s || {};
+  if (+s.rate > 100) st.rate = +s.rate;
+  if (+s.kzt > 0) st.kzt = +s.kzt;
+  if ("rateDate" in s) st.rateDate = s.rateDate || "";
+  if (Array.isArray(s.customExp)) st.customExp = s.customExp.map(String);
+  if (Array.isArray(s.customInc)) st.customInc = s.customInc.map(String);
+  const ms = {};
+  vals("tx").sort((a, b) => a.t - b.t).forEach(o => { const ym = ymOf(new Date(+o.t)); (ms[ym] = ms[ym] || []).push({ id: o.id, t: +o.t, title: o.title || "", cat: o.cat || "", amount: +o.amount || 0, orig: +o.orig || 0, cur: o.cur || "UZS", income: !!o.income, src: o.src || "" }); });
+  return { st, ms };
+}
+const ghNormalize = doc => { const r = ghApplyTo(doc, {}); return ghCanonOf(r.st, r.ms); };
+function ghJson(d){
+  const c = {}; GH_COLS.forEach(k => { const o = {}; Object.keys(d.c[k] || {}).sort().forEach(id => o[id] = d.c[k][id]); c[k] = o; });
+  const s = {}; GH_SCAL.forEach(k => { if (d.s && k in d.s) s[k] = d.s[k]; });
+  return JSON.stringify({ v: 1, c, s });
+}
+function ghParse(json){ const o = JSON.parse(json || "{}"), d = ghEmpty(); GH_COLS.forEach(k => Object.assign(d.c[k], (o.c || {})[k] || {})); d.s = Object.assign({}, o.s || {}); return d; }
+
+/* not changed here since the last sync → theirs wins (deletions too); changed only here → ours; changed on both → ours */
+function ghMerge(b, l, r){
+  const m = ghEmpty(), H = o => o === undefined ? null : JSON.stringify(o);
+  GH_COLS.forEach(col => {
+    const keys = new Set([...Object.keys(b.c[col] || {}), ...Object.keys(l.c[col] || {}), ...Object.keys(r.c[col] || {})]);
+    keys.forEach(k => {
+      const bo = (b.c[col] || {})[k], lo = (l.c[col] || {})[k], ro = (r.c[col] || {})[k];
+      const hb = H(bo), hl = H(lo), hr = H(ro);
+      const pick = hl === hb ? ro : hr === hb ? lo : (lo !== undefined ? lo : ro);
+      if (pick !== undefined) m.c[col][k] = pick;
+    });
+  });
+  GH_SCAL.forEach(k => {
+    const bo = (b.s || {})[k], lo = (l.s || {})[k], ro = (r.s || {})[k];
+    let pick;
+    if (bo === undefined && ro !== undefined) pick = Array.isArray(lo) && Array.isArray(ro) ? [...new Set([...ro, ...lo].map(String))] : ro;   // first sync here: the shared copy wins, lists joined
+    else pick = H(lo) === H(bo) ? (ro !== undefined ? ro : lo) : lo;
+    if (pick !== undefined) m.s[k] = pick;
+  });
+  return m;
+}
+
+/* encryption */
+const ghEnc = new TextEncoder(), ghDec = new TextDecoder();
+function ghB64(u8){ let s = ""; for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000)); return btoa(s); }
+const ghUnb64 = s => Uint8Array.from(atob(s), ch => ch.charCodeAt(0));
+let ghKeyCache = { id: "" };
+async function ghKeys(pass, salt, iter){
+  const id = ghB64(salt) + "|" + iter + "|" + pass;
+  if (ghKeyCache.id === id) return ghKeyCache;
+  const base = await crypto.subtle.importKey("raw", ghEnc.encode(pass), "PBKDF2", false, ["deriveBits"]);
+  const bits = new Uint8Array(await crypto.subtle.deriveBits({ name: "PBKDF2", hash: "SHA-256", salt, iterations: iter }, base, 512));
+  const enc = await crypto.subtle.importKey("raw", bits.slice(0, 32), { name: "AES-CBC" }, false, ["encrypt", "decrypt"]);
+  const mac = await crypto.subtle.importKey("raw", bits.slice(32), { name: "HMAC", hash: "SHA-256" }, false, ["sign", "verify"]);
+  return ghKeyCache = { id, enc, mac };
+}
+const ghJoin = (a, b) => { const x = new Uint8Array(a.length + b.length); x.set(a); x.set(b, a.length); return x; };
+async function ghEncrypt(plain, salt){
+  const k = await ghKeys(gh.pass, salt, GH.iter), iv = crypto.getRandomValues(new Uint8Array(16));
+  const ct = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-CBC", iv }, k.enc, ghEnc.encode(plain)));
+  const mac = new Uint8Array(await crypto.subtle.sign("HMAC", k.mac, ghJoin(iv, ct)));
+  return JSON.stringify({ app: "summa", v: 1, kdf: "pbkdf2-sha256", iter: GH.iter, salt: ghB64(salt), iv: ghB64(iv), ct: ghB64(ct), mac: ghB64(mac) });
+}
+async function ghDecrypt(o){
+  const salt = ghUnb64(o.salt), iv = ghUnb64(o.iv), ct = ghUnb64(o.ct), mac = ghUnb64(o.mac);
+  const k = await ghKeys(gh.pass, salt, +o.iter);
+  if (!await crypto.subtle.verify("HMAC", k.mac, mac, ghJoin(iv, ct))) throw new Error("Неверный пароль синхронизации");
+  return ghDec.decode(await crypto.subtle.decrypt({ name: "AES-CBC", iv }, k.enc, ct));
+}
+
+/* GitHub */
+async function ghApi(method, path, body){
+  let r;
+  const headers = { "Authorization": "Bearer " + gh.token, "Accept": "application/vnd.github+json" };
+  if (body) headers["Content-Type"] = "application/json";
+  try { r = await fetch("https://api.github.com" + path, { method, headers, body: body ? JSON.stringify(body) : undefined, cache: "no-store" }); }
+  catch (e) { throw new Error("Нет связи с GitHub"); }
+  if (r.status === 401) throw new Error("GitHub не принял ключ доступа — создай новый");
+  if (r.status === 403 || r.status === 404) throw new Error("У ключа нет доступа к gist — при создании отметь «gist»");
+  if (!r.ok) throw new Error("GitHub ответил ошибкой " + r.status);
+  return r.status === 204 ? null : r.json();
+}
+async function ghFind(){
+  for (let page = 1; page <= 5; page++){
+    const list = await ghApi("GET", "/gists?per_page=100&page=" + page);
+    if (!list || !list.length) return null;
+    const g = list.find(x => x.files && (x.files[GH.file] || Object.keys(x.files).some(k => k.startsWith("orbit-")))); if (g) return g.id;   // Orbit shares the gist
+  }
+  return null;
+}
+async function ghRead(id){
+  const g = await ghApi("GET", "/gists/" + id);
+  const ver = g && g.history && g.history.length ? g.history[0].version : null;
+  const f = g && g.files ? g.files[GH.file] : null;
+  if (!f) return { ver, box: null };
+  if (f.truncated){ const r = await fetch(f.raw_url, { cache: "no-store" }); return { ver, box: await r.text() }; }
+  return { ver, box: f.content };
+}
+
+/* one full sync */
+async function ghSync(){
+  if (!gh.on || ghBusy || mode === "cloud") return null;
+  if (!window.crypto || !crypto.subtle){ gh.error = "Этот браузер не умеет шифровать — открой Summa по адресу https://"; ghSave(); return { error: gh.error }; }
+  ghBusy = true; ghLastRun = Date.now();
+  const res = { changed: false, added: 0, removed: 0, error: null };
+  try {
+    if (!gh.gist) gh.gist = (await ghFind()) || "";
+    let done = false;
+    for (let attempt = 0; attempt < 3 && !done; attempt++){
+      let ver = null, box = null;
+      if (gh.gist){ const g = await ghRead(gh.gist); ver = g.ver; box = g.box; }
+      let salt = null, remote = ghEmpty();
+      if (box){ const o = JSON.parse(box); if (o.app !== "summa") throw new Error("В gist лежит не файл Summa"); salt = ghUnb64(o.salt); remote = ghNormalize(JSON.parse(await ghDecrypt(o))); }
+      if (!salt) salt = crypto.getRandomValues(new Uint8Array(16));
+      let base; try { base = ghParse(localStorage.getItem("summa.ghbase")); } catch (e) { base = ghEmpty(); }
+      const snap = ghCanonOf(state, months), merged = ghMerge(base, snap, remote), mj = ghJson(merged);
+      if (mj !== ghJson(snap)){
+        res.changed = true;
+        res.added = Object.keys(merged.c.tx).filter(k => !(k in snap.c.tx)).length;
+        res.removed = Object.keys(snap.c.tx).filter(k => !(k in merged.c.tx)).length;
+      }
+      if (!box || mj !== ghJson(remote)){
+        if (gh.gist && ver){ const chk = await ghRead(gh.gist); if (chk.ver !== ver) continue; }   // another device wrote meanwhile: start over
+        const files = { [GH.file]: { content: await ghEncrypt(mj, salt) } };
+        if (!gh.gist){ const g = await ghApi("POST", "/gists", { description: GH.desc, public: false, files }); gh.gist = g.id; }
+        else await ghApi("PATCH", "/gists/" + gh.gist, { files });
+      }
+      if (res.changed){
+        const now = ghCanonOf(state, months), typed = ghJson(now) !== ghJson(snap);   // typed during the sync: kept, sent next time
+        const r = ghApplyTo(typed ? ghMerge(snap, now, merged) : merged, state);
+        ghApplying = true; state = r.st; months = r.ms; cacheLocal(); ghApplying = false;
+        render();
+        if (typed) ghSoon();
+      }
+      localStorage.setItem("summa.ghbase", mj);
+      gh.last = new Date().toLocaleString("ru-RU", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }); gh.error = "";
+      done = true;
+    }
+    if (!done) throw new Error("Другое устройство как раз синхронизируется — попробую позже");
+  } catch (e) { res.error = (e && e.message) || "ошибка"; gh.error = res.error; }
+  ghBusy = false; ghSave();
+  return res;
+}
+function ghSay(res, manual){
+  if (!res) return;
+  if (res.error){ if (manual) toast("Синхронизация: " + res.error); return; }
+  if (res.changed){ const p = []; if (res.added) p.push("новых записей " + res.added); if (res.removed) p.push("удалено " + res.removed); toast("Синхронизировано" + (p.length ? ": " + p.join(", ") : "")); }
+  else if (manual) toast("Всё уже синхронизировано");
+}
+function ghSoon(){ if (!gh || !gh.on || ghApplying || mode === "cloud") return; clearTimeout(ghTimer); ghTimer = setTimeout(() => ghSync().then(r => ghSay(r, false)), 3000); }
+function ghStart(){
+  if (!gh || !gh.on || ghStarted) return;
+  ghStarted = true;
+  setTimeout(() => ghSync().then(r => ghSay(r, false)), 700);
+  setInterval(() => { if (document.visibilityState === "visible") ghSync().then(r => ghSay(r, false)); }, 60000);
+  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && Date.now() - ghLastRun > 15000) ghSync().then(r => ghSay(r, false)); });
+  addEventListener("online", () => ghSync().then(r => ghSay(r, false)));
+}
+function ghForm(){
+  let token, pass;
+  sheet("Синхронизация", (body, close) => {
+    body.append(h("p", { class: "small", text: "Записи, лимиты, подписки, долги и копилки одинаковые на телефоне, компьютере и других устройствах. Хранятся в скрытом gist на твоём GitHub, зашифрованные паролем синхронизации — без пароля их не прочитать даже GitHub." }));
+    if (gh.on){
+      body.append(h("p", { class: "small", style: "color:" + (gh.error ? "var(--warn,#f5a524)" : "var(--good,#2fd38a)"), text: gh.error ? "Последняя попытка: " + gh.error : "Включена" + (gh.last ? " · последняя синхронизация " + gh.last : "") }));
+      body.append(h("p", { class: "hint", text: "Идёт сама: после каждого изменения, раз в минуту, пока Summa открыта, и при открытии." }));
+      body.append(h("button", { class: "add", type: "button", style: "margin-top:12px", text: "Синхронизировать сейчас", onclick: () => { close(); toast("Синхронизирую…"); ghSync().then(r => ghSay(r, true)); } }));
+      body.append(h("button", { class: "btn", type: "button", style: "margin-top:10px", text: "Отключить на этом устройстве", onclick: () => { gh = ghDefaults(); ghSave(); localStorage.removeItem("summa.ghbase"); close(); toast("Синхронизация отключена. Записи на устройстве остались."); } }));
+      return;
+    }
+    body.append(h("label", { text: "1. Ключ доступа GitHub" }));
+    body.append(h("p", { class: "hint", text: "Нажми «Создать ключ», войди в GitHub. Галочка «gist» уже стоит. В «Expiration» выбери «No expiration», внизу «Generate token», скопируй ключ (ghp_…) и вставь сюда. Можно тот же ключ, что на компьютере." }));
+    body.append(h("button", { class: "btn", type: "button", text: "Создать ключ на GitHub", onclick: () => window.open(GH.page, "_blank") }));
+    token = field(body, "Ключ GitHub", "", "ghp_…", { autocomplete: "off", autocapitalize: "off", spellcheck: "false" });
+    pass = field(body, "2. Пароль синхронизации — тот же, что на компьютере", "", "не короче 6 символов", { autocomplete: "off", autocapitalize: "off", spellcheck: "false" });
+  }, gh.on ? null : () => {
+    const tk = token.value.trim(), pw = pass.value;
+    if (tk.length < 20 || /\s/.test(tk)) return "Вставь ключ GitHub целиком (ghp_…).";
+    if (pw.length < 6) return "Пароль синхронизации — не короче 6 символов.";
+    gh = Object.assign(ghDefaults(), { token: tk, pass: pw, on: true });
+    toast("Подключаю синхронизацию…");
+    ghSync().then(r => {
+      if (!r || r.error){ gh = ghDefaults(); ghSave(); toast("Не подключилось: " + (r ? r.error : "")); return; }
+      ghSave(); ghStart(); ghSay(r, false);
+      if (!r.changed) toast("Синхронизация включена");
+    });
+    return null;
+  }, gh.on ? null : { saveText: "Подключить", noFocus: true });
+}
+
+/* ───────── receipt photo: Gemini reads the items (the key lives only on this phone, never in sync) ───────── */
+const geminiKey = () => { try { return localStorage.getItem("summa.gemini") || ""; } catch (e) { return ""; } };
+function setGeminiKey(k){ try { if (k) localStorage.setItem("summa.gemini", k); else localStorage.removeItem("summa.gemini"); } catch (e) {} }
+function keyForm(then){
+  let key;
+  sheet("Ключ Gemini для чеков", body => {
+    body.append(h("p", { class: "small muted", text: "Фото чека читает Gemini от Google. Нужен ключ — тот же, что в Summa на компьютере (Настройки → Ключ Gemini), или новый: aistudio.google.com → Get API key. Бесплатно." }));
+    key = field(body, "Ключ", "", geminiKey() ? "ключ сохранён — вставь новый, чтобы заменить" : "вставь ключ одной строкой", { type: "password", autocomplete: "off", autocapitalize: "off", spellcheck: "false" });
+    body.append(h("p", { class: "hint", text: "Ключ хранится только на этом телефоне: в синхронизацию и на claude.ai он не уходит." }));
+  }, () => {
+    const k = key.value.trim();
+    if (!k && geminiKey()) return null;
+    if (k.length < 20 || /\s/.test(k)) return "Похоже, ключ скопирован не полностью.";
+    setGeminiKey(k); toast("Ключ сохранён");
+    if (then) setTimeout(then, 50);
+    return null;
+  }, { saveText: "Сохранить", onDelete: geminiKey() ? () => { setGeminiKey(""); toast("Ключ удалён"); } : null, deleteText: "Удалить ключ" });
+}
+/* a phone photo is 3–12 MB: shrink it to ~1600 px JPEG before sending */
+function shrinkImage(file){
+  return new Promise((ok, fail) => {
+    const url = URL.createObjectURL(file), img = new Image();
+    img.onload = () => {
+      const k = Math.min(1, 1600 / Math.max(img.naturalWidth, img.naturalHeight));
+      const c = document.createElement("canvas"); c.width = Math.round(img.naturalWidth * k); c.height = Math.round(img.naturalHeight * k);
+      c.getContext("2d").drawImage(img, 0, 0, c.width, c.height); URL.revokeObjectURL(url);
+      ok(c.toDataURL("image/jpeg", 0.85).split(",")[1]);
+    };
+    img.onerror = () => { URL.revokeObjectURL(url); fail(new Error("Не получилось открыть фото.")); };
+    img.src = url;
+  });
+}
+async function readReceipt(b64){
+  const main = mainCur();
+  const prompt = "На фото чек из магазина или кафе (скорее всего " + (main === "KZT" ? "Казахстан, суммы в тенге" : main === "USD" ? "суммы в долларах" : "Узбекистан, суммы в сумах") + "). " +
+    "Верни JSON-массив покупок: [{\"title\": \"название по-русски коротко\", \"amount\": число как в чеке, \"currency\": \"UZS\", \"KZT\" или \"USD\" — валюта чека, \"category\": одна из: " +
+    expCats().join(", ") + "}]. Если позиций очень много, объедини мелкие в одну строку по категории. Если это не чек, верни [].";
+  const body = JSON.stringify({ contents: [{ parts: [{ text: prompt }, { inline_data: { mime_type: "image/jpeg", data: b64 } }] }], generationConfig: { responseMimeType: "application/json", temperature: 0.1 } });
+  let lastErr = "";
+  for (const model of ["gemini-flash-latest", "gemini-flash-lite-latest"]){
+    let r;
+    try { r = await fetch("https://generativelanguage.googleapis.com/v1beta/models/" + model + ":generateContent", { method: "POST", headers: { "Content-Type": "application/json", "x-goog-api-key": geminiKey() }, body }); }
+    catch (e) { throw new Error("Нет интернета — чек не отправился."); }
+    if (r.status === 400 || r.status === 401 || r.status === 403){ const t = await r.text(); if (/API_KEY|API key|PERMISSION/i.test(t)) throw new Error("Gemini не принял ключ — проверь его в настройках."); lastErr = "Gemini ответил ошибкой " + r.status + "."; continue; }
+    if (!r.ok){ lastErr = r.status === 429 ? "Gemini сейчас перегружен или лимит на сегодня исчерпан — попробуй позже." : "Gemini ответил ошибкой " + r.status + "."; continue; }
+    const j = await r.json();
+    const text = (((j.candidates || [])[0] || {}).content || { parts: [] }).parts.map(x => x.text || "").join("");
+    let arr; try { arr = JSON.parse(text.replace(/^```(?:json)?|```$/g, "").trim()); } catch (e) { lastErr = "Не получилось разобрать ответ Gemini."; continue; }
+    if (!Array.isArray(arr)) arr = [];
+    return arr.map(o => {
+      const amount = parseFloat(String(o.amount).replace(/[\s ]/g, "").replace(",", "."));
+      if (!(amount > 0)) return null;
+      let cur = String(o.currency || main).toUpperCase(); if (!["UZS", "KZT", "USD"].includes(cur)) cur = main;
+      let cat = String(o.category || ""); if (!expCats().includes(cat)){ const g = guess(o.title || ""); cat = g && !isIncCat(g[0]) ? g[0] : "Прочее"; }
+      const title = String(o.title || "Покупка").trim() || "Покупка";
+      return cur === "UZS" ? { title, cat, cur, orig: Math.round(amount), amount: Math.round(amount) }
+        : { title, cat, cur, orig: Math.round(amount * 100) / 100, amount: Math.round(amount * (cur === "USD" ? state.rate : (state.kzt || 26))) };
+    }).filter(Boolean);
+  }
+  throw new Error(lastErr || "Gemini не ответил.");
+}
+async function receiptFrom(file){
+  if (!file) return;
+  if (!geminiKey()){ keyForm(() => receiptFrom(file)); return; }
+  const btn = $("receiptBtn"); btn.disabled = true; btn.textContent = "⏳";
+  toast("Читаю чек…");
+  let items;
+  try { items = await readReceipt(await shrinkImage(file)); }
+  catch (e) { toast(e.message || "Не получилось прочитать чек."); return; }
+  finally { btn.disabled = false; btn.textContent = "📷"; }
+  if (!items.length){ toast("На фото не нашлось покупок. Сфоткай чек ровнее и целиком."); return; }
+  receiptSheet(items);
+}
+function receiptSheet(items){
+  const rows = items.map(it => Object.assign({ on: true }, it));
+  sheet("Чек: " + rows.length + " " + (rows.length % 10 === 1 && rows.length % 100 !== 11 ? "позиция" : rows.length % 10 >= 2 && rows.length % 10 <= 4 && (rows.length % 100 < 10 || rows.length % 100 >= 20) ? "позиции" : "позиций"), body => {
+    const total = h("p", { class: "small", style: "margin:0 0 6px" });
+    const paint = () => { const on = rows.filter(r => r.on); total.textContent = "Итого: " + money(on.reduce((a, r) => a + r.amount, 0)) + (mainCur() === "UZS" ? " сум" : "") + " · отмечено " + on.length + " из " + rows.length + ". Проверь и поправь, если Gemini ошибся."; };
+    body.append(total);
+    rows.forEach(r => {
+      const box = h("input", { type: "checkbox", checked: r.on, style: "width:20px;height:20px;flex:none", onchange: () => { r.on = box.checked; paint(); } });
+      const name = h("input", { class: "field", value: r.title, "aria-label": "Название", style: "flex:1;min-width:0", oninput: () => r.title = name.value });
+      const amt = h("input", { class: "field", value: inputOf(r, r.amount), "aria-label": "Сумма", inputmode: "decimal", style: "width:118px;flex:none", onchange: () => { const p = parseAmount(amt.value); if (p){ r.cur = p.cur; r.orig = p.orig; r.amount = p.amount; paint(); } else amt.value = inputOf(r, r.amount); } });
+      const cat = h("select", { class: "field", "aria-label": "Категория", style: "margin-top:6px", onchange: () => r.cat = cat.value }, expCats().map(c => h("option", { value: c, selected: c === r.cat, text: c })));
+      body.append(h("div", { style: "padding:10px 0;border-bottom:1px solid var(--line)" }, h("div", { class: "row", style: "align-items:center;gap:8px" }, box, name, amt), cat));
+    });
+    paint();
+  }, () => {
+    const on = rows.filter(r => r.on && r.title.trim());
+    if (!on.length) return "Отметь хотя бы одну покупку.";
+    const now = Date.now();
+    const added = on.map(r => addTx({ id: uid8(), t: now, title: r.title.trim(), cat: r.cat, amount: r.amount, orig: r.orig, cur: r.cur, income: false, src: "чек" }));
+    on.forEach(r => learn(r.title, r.cat));
+    save("state");
+    const warn = limitWarning(added);
+    toast("Из чека записано: " + added.length + (warn ? " · ⚠ " + warn : ""), () => added.forEach(removeTx));
+    return null;
+  }, { saveText: "Записать", noFocus: true });
+}
+
+/* ───────── settings: rate, own categories, CSV in/out ───────── */
+function settings(){
+  sheet("Настройки", (body, close) => {
+    const where = mode === "cloud" ? "Записи хранятся в вашем личном хранилище на claude.ai — их видите только вы, с любого устройства, где вы вошли."
+      : window.SUMMA_APP ? "Записи хранятся на этом телефоне. Раз в месяц делайте «Скачать все записи (CSV)» — это резервная копия; при удалении приложения данные пропадут."
+      : "Сейчас записи хранятся только в этом браузере.";
+    body.append(h("p", { class: "small muted", text: gh.on && mode !== "cloud" ? "Записи синхронизируются через твой GitHub с компьютером и другими устройствами" + (gh.last ? " (последний раз " + gh.last + ")" : "") + "." : where }));
+    if (mode !== "cloud") body.append(h("button", { class: "add", type: "button", style: "margin:4px 0 10px", text: gh.on ? "Синхронизация: включена" : "Синхронизация с компьютером и другими устройствами", onclick: () => { close(); ghForm(); } }));
+    const curs = ["UZS", "KZT", "USD"];
+    const curHint = h("p", { class: "hint" });
+    const showCurHint = () => { const a = parseOne("кафе " + (mainCur() === "UZS" ? "50" : mainCur() === "KZT" ? "2500" : "4")), b = parseOne("кафе 3570");
+      curHint.textContent = "«кафе " + (mainCur() === "UZS" ? "50" : mainCur() === "KZT" ? "2500" : "4") + "» → " + (a.cur === "UZS" ? fmt(a.amount) + " сум" : orig(a)) + " · «кафе 3570» → " + (b.cur === "UZS" ? fmt(b.amount) + " сум" : orig(b)) +
+        ". Другую валюту пиши со значком: $10, 5000 тг, 50 000 сум — пересчитаю по курсу ЦБ. Итоги показываются в основной валюте; записанные траты не меняются."; };
+    toggle(body, "Основная валюта", ["Сум", "Тенге", "Доллар"], curs.indexOf(mainCur()), i => { state.mainCur = curs[i]; save("state"); showCurHint(); render(); toast("Основная валюта: " + ["сум", "тенге", "доллар"][i]); });
+    showCurHint(); body.append(curHint);
+    body.append(h("label", { text: "Фото чеков" }));
+    body.append(h("div", { class: "row", style: "align-items:center;gap:10px" }, h("span", { class: "small grow", text: geminiKey() ? "Ключ Gemini сохранён на этом телефоне." : "Чтобы Summa читала чеки с фото, нужен ключ Gemini." }),
+      h("button", { class: "btn ghost sm", type: "button", text: geminiKey() ? "Сменить ключ" : "Добавить ключ", onclick: () => { close(); keyForm(); } })));
+    const rate = field(body, "Курс доллара, сум за $1", fmt(state.rate), "например 12 029", { inputmode: "decimal" });
+    rate.addEventListener("change", () => { const v = parseFloat(rate.value.replace(/[\s ]/g, "").replace(",", ".")); if (v > 100){ state.rate = v; save("state"); toast("Курс сохранён"); } });
+    body.append(h("p", { class: "hint", text: "Курс ЦБ Узбекистана обновляется сам, когда есть интернет: 1 $ = " + fmt(state.rate) + " сум, 1 ₸ = " + (state.kzt || 26).toFixed(2).replace(".", ",") + " сум" + (state.rateDate ? " (на " + state.rateDate.split("-").reverse().join(".") + ")" : "") + ". Можно поправить вручную." }));
+
+    body.append(h("label", { text: "Свои категории" }));
+    const list = h("div", { class: "chips" }); body.append(list);
+    const paint = () => { list.replaceChildren(); const all = [...(state.customExp || []).map(c => [c, false]), ...(state.customInc || []).map(c => [c, true])];
+      if (!all.length) list.append(h("span", { class: "tiny muted", text: "Пока нет." }));
+      all.forEach(([c, inc]) => list.append(h("button", { class: "chip", type: "button", title: "Удалить", onclick: () => { const k = inc ? "customInc" : "customExp"; state[k] = state[k].filter(x => x !== c); save("state"); paint(); } }, c + (inc ? " (доход)" : "") + "  ×"))); };
+    paint();
+    let inc = false;
+    const nm = h("input", { class: "field", placeholder: "Новая категория, например Питомцы", "aria-label": "Новая категория", style: "margin-top:8px" });
+    body.append(nm);
+    const row = h("div", { class: "row", style: "margin-top:8px" });
+    toggle(row, null, ["Расход", "Доход"], 0, k => inc = k === 1); row.firstChild.style.flex = "1";
+    row.append(h("button", { class: "add", type: "button", text: "Добавить", onclick: () => {
+      let v = nm.value.trim(); if (!v) return; v = v[0].toUpperCase() + v.slice(1);
+      if ([...expCats(), ...incCats()].some(c => c.toLowerCase() === v.toLowerCase())){ toast("Такая категория уже есть"); return; }
+      const k = inc ? "customInc" : "customExp"; state[k] = [...(state[k] || []), v]; nm.value = ""; save("state"); paint(); } }));
+    body.append(row);
+
+    body.append(h("label", { text: "Перенос записей" }));
+    body.append(h("p", { class: "hint", text: "На компьютере: Summa → Настройки → «Выгрузить все записи в Excel (CSV)». Этот файл можно загрузить сюда; повторы пропускаются." }));
+    const file = h("input", { type: "file", accept: ".csv,text/csv", id: "csvIn", style: "margin-top:4px;max-width:100%" });
+    file.addEventListener("change", () => { const f = file.files[0]; if (!f) return; const r = new FileReader(); r.onload = () => { const n = importCsv(String(r.result)); toast(n >= 0 ? "Загружено записей: " + n : "Не похоже на файл из Summa"); render(); }; r.readAsText(f, "utf-8"); });
+    body.append(file);
+    body.append(h("div", { class: "row", style: "margin-top:10px" }, h("button", { class: "btn ghost sm", type: "button", text: "Скачать все записи (CSV)", onclick: exportCsv })));
+  }, null);
+}
+function csvCells(line){
+  const out = []; let cur = "", q = false;
+  for (let i = 0; i < line.length; i++){ const c = line[i];
+    if (q){ if (c === '"'){ if (line[i + 1] === '"'){ cur += '"'; i++; } else q = false; } else cur += c; }
+    else if (c === '"') q = true; else if (c === ";"){ out.push(cur); cur = ""; } else cur += c; }
+  out.push(cur); return out;
+}
+function importCsv(text){
+  const lines = text.replace(/^﻿/, "").split(/\r?\n/).filter(Boolean);
+  if (!lines.length || !/Дата;Время;Название/.test(lines[0])) return -1;
+  const seen = new Set(allTx().map(t => t.t + "|" + t.title + "|" + Math.round(t.amount)));
+  let n = 0; const touched = new Set();
+  for (const line of lines.slice(1)){
+    const c = csvCells(line); if (c.length < 8) continue;
+    const [dd, mm, yy] = c[0].split("."); const [hh, mi] = (c[1] || "0:0").split(":");
+    const d = new Date(+yy, +mm - 1, +dd, +hh || 0, +mi || 0); if (isNaN(d)) continue;
+    const amount = parseFloat(c[5].replace(/[\s ]/g, "").replace(",", ".")); if (!(amount > 0)) continue;
+    const key = d.getTime() + "|" + c[2] + "|" + Math.round(amount); if (seen.has(key)) continue; seen.add(key);
+    const tx = { id: uid8(), t: d.getTime(), title: c[2], cat: c[3], income: c[4] === "Доход", amount, orig: parseFloat((c[6] || "").replace(/[\s ]/g, "").replace(",", ".")) || amount, cur: c[7] === "USD" ? "USD" : "UZS", src: c[8] || "импорт" };
+    const ym = ymOf(d); (months[ym] = months[ym] || []).push(tx); touched.add(ym); n++;
+  }
+  touched.forEach(save); return n;
+}
+async function exportCsv(){
+  const q = v => '"' + String(v == null ? "" : v).replace(/"/g, '""') + '"';
+  const rows = ["Дата;Время;Название;Категория;Тип;Сумма, сум;Исходная сумма;Валюта;Как определена категория"];
+  allTx().sort((a, b) => a.t - b.t).forEach(t => { const d = new Date(t.t);
+    rows.push([pad(d.getDate()) + "." + pad(d.getMonth() + 1) + "." + d.getFullYear(), pad(d.getHours()) + ":" + pad(d.getMinutes()), q(t.title), q(t.cat), t.income ? "Доход" : "Расход", Math.round(t.amount), String(t.orig).replace(".", ","), t.cur, q(t.src)].join(";")); });
+  const name = "Summa-" + todayStr() + ".csv", data = "﻿" + rows.join("\r\n");
+  if (window.SummaAndroid){                         // Android app: saved straight into «Загрузки»
+    try { const r = window.SummaAndroid.saveFile(name, data); toast(r ? "Сохранено в «Загрузки»: " + name : "Не удалось сохранить файл"); } catch (e) { toast("Не удалось сохранить файл"); }
+    return;
+  }
+  if (window.SUMMA_APP){                             // PWA: ordinary browser download / share sheet
+    const a = h("a", { href: URL.createObjectURL(new Blob([data], { type: "text/csv" })), download: name });
+    document.body.append(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 2000);
+    return;
+  }
+  try {
+    const dl = window.claude && window.claude.use ? await window.claude.use("downloads") : null;
+    if (!dl){ toast("Скачивание здесь недоступно — откройте страницу в браузере"); return; }
+    await dl.save({ filename: name, data });
+  } catch (e) { if (!e || e.code !== "declined") toast(e && e.code === "host_unavailable" ? "Это приложение не сохраняет файлы — откройте страницу в браузере" : "Не удалось скачать файл"); }
+}
+
+/* ───────── wiring ───────── */
+function render(){
+  const now = new Date();
+  $("subtitle").textContent = "Деньги · " + dayTitle(now);
+  $("entry").placeholder = examples().slice(0, 2).join(", ") + ", " + examples()[3];
+  $("entryHint").textContent = (mainCur() === "USD" ? "Число — в долларах: «кафе 4» = $4." : mainCur() === "KZT" ? "Число — в тенге: «кафе 2500» = 2 500 ₸, «5к» = 5 000 ₸." : "Число без «к» — тысячи: «кофе 25» = 25 000 сум.") + " Другая валюта — со значком: $10, 5000 тг, 50 000 сум. Можно «вчера обед 40». Доход — со знаком +. 📷 — фото чека.";
+  if (ui.tab === "home"){ renderAsks(); renderHero(); renderQuick(); renderRecent(); }
+  if (ui.tab === "list") renderList();
+  if (ui.tab === "stats") renderStats();
+  if (ui.tab === "plans") renderPlans();
+}
+function go(tab){
+  ui.tab = tab;
+  ["home", "list", "stats", "plans"].forEach(t => $("tab-" + t).hidden = t !== tab);
+  document.querySelectorAll(".tabs button").forEach(b => { if (b.dataset.tab === tab) b.setAttribute("aria-current", "page"); else b.removeAttribute("aria-current"); });
+  window.scrollTo(0, 0); render();
+}
+document.querySelectorAll(".tabs button").forEach(b => b.addEventListener("click", () => go(b.dataset.tab)));
+document.querySelectorAll("[data-go]").forEach(b => b.addEventListener("click", () => go(b.dataset.go)));
+$("entryForm").addEventListener("submit", e => { e.preventDefault(); commit(); });
+$("receiptBtn").addEventListener("click", () => { if (!geminiKey()) keyForm(() => toast("Готово — теперь нажми 📷 и сфоткай чек")); else $("receiptIn").click(); });   // the picker opens only straight from a tap (iPhone)
+$("receiptIn").addEventListener("change", () => { const f = $("receiptIn").files[0]; $("receiptIn").value = ""; receiptFrom(f); });
+$("entry").addEventListener("input", renderPreview);
+$("search").addEventListener("input", renderList);
+$("btnSettings").addEventListener("click", settings);
+$("addLimit").addEventListener("click", () => limitForm(null));
+$("addIncome").addEventListener("click", () => incomeForm(null));
+$("addSub").addEventListener("click", () => subForm(null));
+$("addDebt").addEventListener("click", () => debtForm(null));
+document.addEventListener("visibilitychange", () => { if (!document.hidden) render(); });   // new day → new questions
+// Android «Назад»: close a panel, then return to the main tab; false lets the app close
+window.summaBack = () => {
+  const s = document.querySelector(".scrim"); if (s){ s.remove(); return true; }
+  if (ui.tab !== "home"){ go("home"); return true; }
+  return false;
+};
+initStore();
+</script>
+<script>window.orbitBack=()=>{if(window.summaBack&&window.summaBack())return true;location.href="index.html";return true;};if(location.protocol==="https:"&&!window.OrbitAndroid&&"serviceWorker" in navigator)addEventListener("load",()=>navigator.serviceWorker.register("sw.js").catch(()=>{}));</script></body></html>

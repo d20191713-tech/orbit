@@ -1,0 +1,99 @@
+<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#0B0E1E">
+<title>Notes · Orbit</title><link rel="manifest" href="manifest.webmanifest"><link rel="apple-touch-icon" href="apple-touch-icon.png"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><meta name="apple-mobile-web-app-title" content="Orbit">
+<link rel="stylesheet" href="kit.css"><script src="kit.js"></script>
+<style>
+.note{display:block;width:100%;text-align:left;background:var(--surface);border:1px solid var(--line);border-radius:var(--r);padding:13px 14px 12px 16px;box-shadow:var(--shadow);position:relative;overflow:hidden}
+.note::before{content:"";position:absolute;left:0;top:0;bottom:0;width:4px;background:var(--c,transparent)}
+.note b{display:block;font-family:var(--f-display);font-size:16px;font-weight:700;margin-bottom:3px}
+.note p{margin:0;color:var(--muted);font-size:14px;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;white-space:pre-line}
+.note .meta{display:flex;flex-wrap:wrap;gap:4px 10px;font-size:12px;color:var(--faint);margin-top:8px}
+.colors{display:flex;gap:10px}
+.colors button{width:30px;height:30px;border-radius:50%;border:2px solid var(--line)}
+.colors button[aria-pressed="true"]{box-shadow:0 0 0 3px var(--accent)}
+.fab{position:fixed;right:max(18px,env(safe-area-inset-right,0px));bottom:calc(22px + env(safe-area-inset-bottom,0px));z-index:7;width:58px;height:58px;border-radius:18px;display:grid;place-items:center;color:#fff;background:linear-gradient(135deg,var(--accent),var(--accent2));box-shadow:0 10px 26px rgba(0,0,0,.35)}
+.fab svg{width:26px;height:26px}
+</style></head><body><div class="app" id="app"></div>
+<script>
+/* Notes: quick notes — search, #tags, colours, pinned on top, tick-off lists, share, into Today/Remind. */
+let data = store.load("notes", { notes: [] }), q = "", tag = "", onlyPinned = false;
+const COLORS = ["", "#8C6EFF", "#2CCFEA", "#3DD3A0", "#F2B24C", "#FF6E8C"];
+const save = () => store.save("notes", data);
+const tagsOf = text => [...new Set((String(text).match(/#[\wа-яё]+/gi) || []).map(t => t.slice(1).toLowerCase()))];
+const app = $("app");
+const head = header({ title: "Notes", app: "notes", actions: [{ icon: "search", label: "Поиск", on: () => { const s = $("q"); if (s) s.focus(); } }] });
+function render(){
+  app.innerHTML = ""; app.append(head);
+  const live = data.notes.filter(n => !n.trashed);
+  head.setSub(live.length + " " + plural(live.length, "заметка", "заметки", "заметок"));
+  const page = h("div", { class: "stack" }); app.append(page);
+  page.append(h("input", { class: "field", id: "q", type: "search", placeholder: "Найти заметку", value: q, oninput: e => { q = e.target.value; drawList(); } }));
+  const tags = {}; live.forEach(n => tagsOf(n.text + " " + n.title).forEach(t => tags[t] = (tags[t] || 0) + 1));
+  const chips = h("div", { class: "chips scroll" }, h("button", { class: "chip", "aria-pressed": String(!tag && !onlyPinned), text: "Все", onclick: () => { tag = ""; onlyPinned = false; render(); } }),
+    h("button", { class: "chip", "aria-pressed": String(onlyPinned), text: "📌 Закреплённые", onclick: () => { onlyPinned = !onlyPinned; tag = ""; render(); } }),
+    Object.keys(tags).sort((a, b) => tags[b] - tags[a]).map(t => h("button", { class: "chip", "aria-pressed": String(tag === t), text: "#" + t, onclick: () => { tag = tag === t ? "" : t; onlyPinned = false; render(); } })));
+  page.append(chips);
+  const list = h("div", { class: "stack", id: "list" }); page.append(list);
+  drawList();
+  app.append(h("button", { class: "fab", "aria-label": "Новая заметка", onclick: () => editNote(null) }, icon("plus")));
+}
+function drawList(){
+  const list = $("list"); if (!list) return; list.innerHTML = "";
+  const words = q.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  let notes = data.notes.filter(n => !n.trashed && (!onlyPinned || n.pinned) && (!tag || tagsOf(n.text + " " + n.title).includes(tag)) && words.every(w => (n.title + " " + n.text).toLowerCase().includes(w)));
+  notes.sort((a, b) => (b.pinned - a.pinned) || (b.updated - a.updated));
+  if (!notes.length) { list.append(h("div", { class: "card" }, data.notes.some(n => !n.trashed) ? emptyState("Ничего не нашлось", "Попробуй другое слово или сбрось фильтр.") : emptyState("Заметок пока нет", "Нажми «+», чтобы записать мысль, список или идею."))); return; }
+  notes.forEach(n => {
+    const checks = (n.text.match(/^\s*- \[( |x)\]/gim) || []), doneC = (n.text.match(/^\s*- \[x\]/gim) || []).length;
+    const preview = n.text.replace(/^\s*- \[x\]\s*/gim, "✓ ").replace(/^\s*- \[ \]\s*/gim, "○ ");
+    const meta = h("div", { class: "meta" }, h("span", { text: whenWord(new Date(n.updated)) }));
+    if (n.pinned) meta.prepend(h("span", { text: "📌" }));
+    if (checks.length) meta.append(h("span", { text: "☑ " + doneC + "/" + checks.length }));
+    tagsOf(n.text + " " + n.title).slice(0, 3).forEach(t => meta.append(h("span", { text: "#" + t })));
+    list.append(h("button", { class: "note", style: "--c:" + (n.color || "transparent"), onclick: () => editNote(n) }, h("b", { text: n.title || n.text.split("\n")[0].slice(0, 60) || "Без названия" }), n.title && preview ? h("p", { text: preview }) : null, meta));
+  });
+}
+function editNote(n){
+  const isNew = !n; n = n || { id: uid(), title: "", text: "", color: "", pinned: false, created: Date.now(), updated: Date.now() };
+  let title, text, color = n.color, pinned = n.pinned, checks;
+  const close = sheet(isNew ? "Новая заметка" : "Заметка", body => {
+    title = field(body, null, n.title, "Заголовок");
+    title.style.fontWeight = "700";
+    text = area(body, null, n.text, "Текст. #метки — для поиска. «- [ ] » — пункт списка.", 8);
+    text.style.marginTop = "8px";
+    checks = h("div", { class: "list" }); body.append(checks);
+    const drawChecks = () => { checks.innerHTML = ""; const lines = text.value.split("\n"); lines.forEach((ln, i) => { const m = ln.match(/^(\s*)- \[( |x)\]\s?(.*)$/i); if (!m) return;
+      checks.append(h("div", { class: "item", style: "padding:7px 0" }, checkBtn(m[2].toLowerCase() === "x", () => { lines[i] = m[1] + "- [" + (m[2].toLowerCase() === "x" ? " " : "x") + "] " + m[3]; text.value = lines.join("\n"); drawChecks(); }), h("div", { class: "grow", style: m[2].toLowerCase() === "x" ? "text-decoration:line-through;color:var(--faint)" : "", text: m[3] }))); }); };
+    text.addEventListener("input", drawChecks); drawChecks();
+    body.append(h("div", { class: "row wrap", style: "margin-top:10px;gap:8px" },
+      h("button", { class: "btn sm ghost", type: "button", text: "☑ Пункт списка", onclick: () => { text.value = text.value.replace(/\s*$/, "") + (text.value.trim() ? "\n" : "") + "- [ ] "; text.focus(); drawChecks(); } }),
+      h("button", { class: "btn sm ghost", type: "button", text: pinned ? "📌 Открепить" : "📌 Закрепить", onclick: e => { pinned = !pinned; e.target.textContent = pinned ? "📌 Открепить" : "📌 Закрепить"; } })));
+    body.append(h("label", { text: "Цвет" }));
+    const cw = h("div", { class: "colors" }); COLORS.forEach(c => cw.append(h("button", { type: "button", "aria-label": c ? "Цвет" : "Без цвета", "aria-pressed": String(c === color), style: "background:" + (c || "var(--surface2)"), onclick: e => { color = c; cw.querySelectorAll("button").forEach(b => b.setAttribute("aria-pressed", String(b === e.currentTarget))); } }))); body.append(cw);
+    if (!isNew) body.append(h("div", { class: "row wrap", style: "margin-top:14px;gap:8px" },
+      h("button", { class: "btn sm ghost", type: "button", onclick: () => share(n) }, icon("share"), "Поделиться"),
+      h("button", { class: "btn sm ghost", type: "button", onclick: () => { addTodayTask(title.value.trim() || text.value.split("\n")[0], { from: "Notes" }); toast("Задача добавлена в Today"); } }, icon("today"), "В Today"),
+      h("button", { class: "btn sm ghost", type: "button", onclick: () => remindNote(title.value.trim() || text.value.split("\n")[0]) }, icon("bell"), "Напомнить")));
+  }, () => {
+    const t = title.value.trim(), x = text.value.replace(/\s+$/, "");
+    if (!t && !x) { if (!isNew) remove(n); return null; }
+    const changed = t !== n.title || x !== n.text || color !== n.color || pinned !== n.pinned;
+    Object.assign(n, { title: t, text: x, color, pinned }); if (changed) n.updated = Date.now();
+    if (isNew) data.notes.push(n); save(); render(); return null;
+  }, { onDelete: isNew ? null : () => remove(n), saveText: "Готово" });
+}
+function remove(n){ n.trashed = Date.now(); save(); render(); toast("Заметка удалена", () => { delete n.trashed; save(); render(); }); }
+async function share(n){
+  const text = (n.title ? n.title + "\n\n" : "") + n.text;
+  try { if (navigator.share) { await navigator.share({ title: n.title || "Заметка", text }); return; } } catch (e) { return; }
+  try { await navigator.clipboard.writeText(text); toast("Текст скопирован"); } catch (e) { toast("Не получилось поделиться"); }
+}
+function remindNote(t){
+  let at;
+  sheet("Напомнить", body => { const d = new Date(); d.setMinutes(0, 0, 0); d.setHours(d.getHours() + 1); body.append(h("p", { class: "muted", style: "margin:0", text: "«" + t + "»" })); at = field(body, "Когда", toLocalInput(d), "", { type: "datetime-local" }); },
+    () => { const d = fromLocalInput(at.value); if (!d) return "Выбери время."; addReminder(t, d, null); toast("Напомню " + whenWord(d) + " в " + timeStr(d)); return null; }, { saveText: "Напомнить" });
+}
+// notes deleted more than 30 days ago are gone for good
+data.notes = data.notes.filter(n => !n.trashed || Date.now() - n.trashed < 30 * 864e5); save();
+render();
+if (location.hash === "#new") setTimeout(() => editNote(null), 150);
+</script></body></html>

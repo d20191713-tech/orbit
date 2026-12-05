@@ -1,0 +1,146 @@
+<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#0B0E1E">
+<title>EchoNote · Orbit</title><link rel="manifest" href="manifest.webmanifest"><link rel="apple-touch-icon" href="apple-touch-icon.png"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><meta name="apple-mobile-web-app-title" content="Orbit">
+<link rel="stylesheet" href="kit.css"><script src="kit.js"></script>
+<style>
+.rec{display:flex;flex-direction:column;align-items:center;gap:10px;padding:22px 16px}
+.mic{width:96px;height:96px;border-radius:50%;display:grid;place-items:center;color:#fff;background:linear-gradient(135deg,#06B6D4,#6366F1);box-shadow:0 12px 30px rgba(99,102,241,.4);position:relative}
+.mic svg{width:40px;height:40px}
+.mic.on{background:linear-gradient(135deg,#F43F5E,#F59E0B);box-shadow:0 0 0 calc(6px + var(--lvl,0) * 26px) color-mix(in srgb,#F43F5E 25%,transparent);transition:box-shadow .08s}
+.rec .time{font-family:var(--f-display);font-size:28px;font-weight:800;font-variant-numeric:tabular-nums}
+.vn{display:block;width:100%;text-align:left;background:var(--surface);border:1px solid var(--line);border-radius:var(--r);padding:14px 16px;box-shadow:var(--shadow)}
+.vn b{font-family:var(--f-display);font-size:16px;display:block}
+.vn small{color:var(--faint);font-size:12px}
+.vn ul{margin:8px 0 0;padding-left:18px;color:var(--muted);font-size:14px}
+.vn ul li{margin:2px 0}
+.busy{display:flex;align-items:center;gap:12px}
+.spin{width:22px;height:22px;border-radius:50%;border:3px solid var(--surface2);border-top-color:var(--accent);animation:sp 0.9s linear infinite;flex:none}
+@keyframes sp{to{transform:rotate(360deg)}}
+.trans{white-space:pre-line;color:var(--fg);font-size:15px;line-height:1.5;max-height:40vh;overflow:auto;background:var(--surface2);border-radius:12px;padding:12px}
+</style></head><body><div class="app" id="app"></div>
+<script>
+/* EchoNote: speak — Gemini writes it down, sums it up in a few points and pulls out the tasks (they go to Today or Remind in one tap). */
+let data = store.load("echo", { notes: [] }), rec = null, pending = null, busy = false, q = "";
+const save = () => store.save("echo", data);
+const app = $("app");
+const head = header({ title: "EchoNote", app: "echo", actions: [{ icon: "edit", label: "Написать текстом", on: () => textNote() }] });
+const PROMPT = "Ты — помощник для голосовых заметок. Ответь строго JSON без пояснений: {\"title\": короткий заголовок 2-5 слов, \"text\": дословная расшифровка с пунктуацией и абзацами, \"summary\": [2-5 коротких пунктов главного], \"tasks\": [конкретные дела, которые человек собирается или должен сделать, каждое — короткая фраза с глаголом; сохраняй слова о времени: «завтра», «в среду в 15»; пусто, если дел нет]}. Язык ответа — язык записи.";
+
+function render(){
+  app.innerHTML = ""; app.append(head);
+  head.setSub(data.notes.length + " " + plural(data.notes.length, "заметка", "заметки", "заметок"));
+  const page = h("div", { class: "stack" }); app.append(page);
+  /* the recorder */
+  const card = h("div", { class: "card rec" }); page.append(card);
+  if (busy) card.append(h("div", { class: "busy" }, h("span", { class: "spin" }), h("div", {}, h("b", { text: "Gemini расшифровывает…" }), h("div", { class: "small muted", text: "Обычно 5–20 секунд." }))));
+  else if (rec) {
+    card.append(h("button", { class: "mic on", id: "mic", "aria-label": "Остановить запись", onclick: stopRec }, icon("stop")), h("div", { class: "time", id: "rtime", text: "0:00" }), h("div", { class: "muted small", text: "Говори — нажми, чтобы закончить" }));
+  } else {
+    card.append(h("button", { class: "mic", "aria-label": "Записать", onclick: startRec }, icon("mic")), h("b", { text: "Нажми и говори" }), h("div", { class: "muted small", style: "text-align:center", text: "Мысли, планы, идеи — получишь текст, главное и список дел." }));
+    if (!geminiKey()) card.append(h("button", { class: "btn sm ghost", onclick: () => keyForm(render) }, icon("lock"), "Нужен ключ Gemini — добавить"));
+  }
+  if (pending && !busy && !rec) page.append(h("div", { class: "banner" }, h("div", { class: "grow" }, h("b", { text: "Запись не расшифрована" }), h("div", { class: "small", text: pending.error || "" })),
+    h("button", { class: "btn sm primary", text: "Ещё раз", onclick: () => transcribe(pending) }), h("button", { class: "btn sm ghost", "aria-label": "Сохранить аудио", onclick: () => saveAudio(pending) }, icon("download"))));
+  if (data.notes.length > 4) page.append(h("input", { class: "field", type: "search", placeholder: "Найти в заметках", value: q, oninput: e => { q = e.target.value; drawList(); } }));
+  page.append(h("div", { class: "stack", id: "list" })); drawList();
+}
+function drawList(){
+  const list = $("list"); if (!list) return; list.innerHTML = "";
+  const w = q.trim().toLowerCase();
+  const ns = data.notes.filter(n => !w || (n.title + " " + n.text).toLowerCase().includes(w)).sort((a, b) => b.created - a.created);
+  if (!data.notes.length) { list.append(h("div", { class: "card" }, emptyState("Заметок пока нет", "Нажми на микрофон и расскажи, что в голове. Или ✎ — написать текстом."))); return; }
+  ns.forEach(n => { const open = (n.tasks || []).filter(t => !t.done).length, d = new Date(n.created);
+    list.append(h("button", { class: "vn", onclick: () => noteSheet(n) },
+      h("div", { class: "between" }, h("b", { text: n.title || "Заметка" }), open ? h("span", { class: "pill acc", text: open + " " + plural(open, "дело", "дела", "дел") }) : null),
+      h("small", { text: whenWord(d) + " в " + timeStr(d) + (n.dur ? " · " + fmtDur(n.dur) : " · текстом") }),
+      (n.summary || []).length ? h("ul", {}, n.summary.slice(0, 3).map(s => h("li", { text: s }))) : h("p", { class: "muted small", style: "margin:6px 0 0", text: n.text.slice(0, 140) }))); });
+}
+const fmtDur = s => Math.floor(s / 60) + ":" + pad(s % 60);
+
+/* ── recording ── */
+async function startRec(){
+  if (!navigator.mediaDevices || !window.MediaRecorder) { toast("Этот браузер не умеет записывать звук. Напиши текстом ✎"); return; }
+  if (!geminiKey()) { keyForm(startRec); return; }
+  let stream;
+  try { stream = await navigator.mediaDevices.getUserMedia({ audio: true }); }
+  catch (e) { sheet("Нет доступа к микрофону", b => b.append(h("p", { class: "muted", style: "margin:0", text: e && e.name === "NotAllowedError" ? "Разреши микрофон: в настройках телефона → Orbit (или браузер) → Микрофон. Потом нажми запись снова." : "Микрофон не открылся: " + (e && e.message || e) })), null); return; }
+  const type = ["audio/webm;codecs=opus", "audio/webm", "audio/mp4", "audio/aac", "audio/ogg"].find(t => MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported(t)) || "";
+  const mr = new MediaRecorder(stream, type ? { mimeType: type } : undefined), chunks = [];
+  mr.ondataavailable = e => { if (e.data && e.data.size) chunks.push(e.data); };
+  rec = { mr, stream, chunks, started: Date.now(), timer: null, ctx: null };
+  mr.onstop = () => { const dur = Math.round((Date.now() - rec.started) / 1000); const blob = new Blob(chunks, { type: mr.mimeType || type || "audio/webm" }); cleanup(); if (dur < 1 || blob.size < 1000) { toast("Слишком коротко"); render(); return; } transcribe({ blob, dur }); };
+  mr.start(1000); keepAwake(true); render();
+  rec.timer = setInterval(() => { const el = $("rtime"); if (el) el.textContent = fmtDur(Math.round((Date.now() - rec.started) / 1000)); if (Date.now() - rec.started > 15 * 6e4) stopRec(); }, 250);
+  try { /* the button breathes with the voice */
+    const ctx = new (window.AudioContext || window.webkitAudioContext)(), an = ctx.createAnalyser(); an.fftSize = 256; ctx.createMediaStreamSource(stream).connect(an); rec.ctx = ctx;
+    const buf = new Uint8Array(an.frequencyBinCount);
+    const loop = () => { if (!rec) return; an.getByteTimeDomainData(buf); let m = 0; for (const v of buf) m = Math.max(m, Math.abs(v - 128)); const el = $("mic"); if (el) el.style.setProperty("--lvl", Math.min(1, m / 60).toFixed(2)); requestAnimationFrame(loop); };
+    loop();
+  } catch (e) {}
+}
+function stopRec(){ if (rec && rec.mr.state !== "inactive") rec.mr.stop(); }
+function cleanup(){ if (!rec) return; clearInterval(rec.timer); rec.stream.getTracks().forEach(t => t.stop()); try { rec.ctx && rec.ctx.close(); } catch (e) {} rec = null; keepAwake(false); }
+
+/* ── Gemini ── */
+async function transcribe(p){
+  pending = p; busy = true; render();
+  try {
+    const b64 = await blobToB64(p.blob);
+    const r = await gemini([{ text: PROMPT }, { inline_data: { mime_type: p.blob.type.split(";")[0] || "audio/webm", data: b64 } }], { json: true, temperature: 0.2 });
+    addNote(r, p.dur); pending = null;
+  } catch (e) { pending.error = e.message; toast(e.message); }
+  busy = false; render();
+}
+function addNote(r, dur, fallbackText){
+  const n = { id: uid(), created: Date.now(), title: String(r.title || "Заметка").slice(0, 80), text: String(r.text || fallbackText || ""), summary: (r.summary || []).map(String).slice(0, 6), tasks: (r.tasks || []).map(t => ({ t: String(t), done: false })).slice(0, 12), dur: dur || 0 };
+  data.notes.push(n); save();
+  if (n.tasks.length) setTimeout(() => noteSheet(n), 100); else toast("Готово: «" + n.title + "»");
+  return n;
+}
+function textNote(){
+  let t;
+  sheet("Заметка текстом", body => {
+    t = area(body, null, "", "Напиши или вставь текст — Gemini выделит главное и дела", 8);
+    if (!geminiKey()) body.append(h("p", { class: "hint", text: "Без ключа Gemini заметка сохранится как есть, без разбора." }));
+  }, () => {
+    const v = t.value.trim(); if (!v) return "Пусто.";
+    if (!geminiKey()) { addNote({ title: v.split("\n")[0].slice(0, 40), text: v }, 0); render(); return null; }
+    busy = true; render();
+    gemini([{ text: PROMPT.replace("дословная расшифровка с пунктуацией и абзацами", "исходный текст без изменений") + "\n\nТекст:\n" + v }], { json: true, temperature: 0.2 })
+      .then(r => addNote(r, 0, v)).catch(e => { addNote({ title: v.split("\n")[0].slice(0, 40), text: v }, 0); toast("Сохранил без разбора: " + e.message); })
+      .finally(() => { busy = false; render(); });
+    return null;
+  }, { focus: true, saveText: "Сохранить" });
+}
+function saveAudio(p){ const a = h("a", { href: URL.createObjectURL(p.blob), download: "echonote-" + dayKey(new Date()) + "." + (p.blob.type.includes("mp4") ? "m4a" : "webm") }); document.body.append(a); a.click(); a.remove(); }
+
+/* ── one note ── */
+function noteSheet(n){
+  sheet(n.title, (body, close) => {
+    const d = new Date(n.created);
+    body.append(h("p", { class: "small muted", style: "margin:0 0 10px", text: longDate(d) + ", " + timeStr(d) + (n.dur ? " · " + fmtDur(n.dur) : "") }));
+    if ((n.summary || []).length) { body.append(h("label", { text: "Главное" })); body.append(h("ul", { style: "margin:4px 0 0;padding-left:18px" }, n.summary.map(s => h("li", { text: s })))); }
+    if ((n.tasks || []).length) {
+      body.append(h("label", { text: "Дела" }));
+      n.tasks.forEach(t => body.append(h("div", { class: "item", style: "padding:8px 0" }, checkBtn(t.done, () => { t.done = !t.done; save(); close(); noteSheet(n); render(); }),
+        h("div", { class: "grow", style: t.done ? "text-decoration:line-through;color:var(--faint)" : "", text: t.t }),
+        t.done ? null : h("button", { class: "iconbtn", type: "button", "aria-label": "В Today", title: "В Today", onclick: () => { const w = parseWhen(t.t); addTodayTask(w.rest || t.t, { from: "EchoNote", day: w.date ? dayKey(w.date) : todayKey(), time: w.time && w.date ? timeStr(w.date) : undefined }); t.done = true; t.sent = "today"; save(); toast("В Today" + (w.date ? " на " + whenWord(w.date) : "")); close(); noteSheet(n); render(); } }, icon("today")),
+        t.done ? null : h("button", { class: "iconbtn", type: "button", "aria-label": "Напомнить", title: "Напомнить", onclick: () => { const w = parseWhen(t.t); const at = w.date && w.time ? w.date : (() => { const x = new Date(); x.setHours(x.getHours() + 1, 0, 0, 0); return x; })(); addReminder(w.rest || t.t, at, w.repeat); toast("Напомню " + whenWord(at) + " в " + timeStr(at)); } }, icon("bell")))));
+      const open = n.tasks.filter(t => !t.done);
+      if (open.length > 1) body.append(h("button", { class: "btn sm ghost", type: "button", style: "margin-top:6px", onclick: () => { open.forEach(t => { const w = parseWhen(t.t); addTodayTask(w.rest || t.t, { from: "EchoNote", day: w.date ? dayKey(w.date) : todayKey() }); t.done = true; }); save(); toast("Все дела — в Today"); close(); render(); } }, icon("today"), "Все дела в Today"));
+    }
+    body.append(h("label", { text: n.dur ? "Расшифровка" : "Текст" }));
+    body.append(h("div", { class: "trans", text: n.text }));
+    body.append(h("div", { class: "row wrap", style: "gap:8px;margin-top:12px" },
+      h("button", { class: "btn sm ghost", type: "button", onclick: async () => { const txt = n.title + "\n\n" + (n.summary.length ? n.summary.map(s => "• " + s).join("\n") + "\n\n" : "") + n.text; try { if (navigator.share) await navigator.share({ title: n.title, text: txt }); else { await navigator.clipboard.writeText(txt); toast("Скопировано"); } } catch (e) {} } }, icon("share"), "Поделиться"),
+      h("button", { class: "btn sm ghost", type: "button", onclick: () => { const nd = store.load("notes", { notes: [] }); nd.notes.push({ id: uid(), title: n.title, text: (n.summary.length ? n.summary.map(s => "• " + s).join("\n") + "\n\n" : "") + n.text + "\n#echonote", color: "#2CCFEA", pinned: false, created: Date.now(), updated: Date.now() }); store.save("notes", nd); toast("Сохранено в Notes"); } }, icon("notes"), "В Notes"),
+      h("button", { class: "btn sm ghost", type: "button", onclick: () => { close(); editNote(n); } }, icon("edit"), "Изменить")));
+  }, null, { closeText: "Готово", onDelete: () => { const i = data.notes.indexOf(n); data.notes.splice(i, 1); save(); render(); toast("Заметка удалена", () => { data.notes.splice(i, 0, n); save(); render(); }); } });
+}
+function editNote(n){
+  let ti, tx;
+  sheet("Изменить", body => { ti = field(body, "Заголовок", n.title); tx = area(body, "Текст", n.text, "", 10); }, () => { n.title = ti.value.trim() || n.title; n.text = tx.value.trim(); save(); render(); return null; });
+}
+window.pageBack = () => { if (rec) { stopRec(); return true; } return false; };
+addEventListener("pagehide", () => { if (rec) stopRec(); });
+render();
+</script></body></html>

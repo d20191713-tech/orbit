@@ -1,0 +1,154 @@
+<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#0B0E1E">
+<title>Calendar · Orbit</title><link rel="manifest" href="manifest.webmanifest"><link rel="apple-touch-icon" href="apple-touch-icon.png"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><meta name="apple-mobile-web-app-title" content="Orbit">
+<link rel="stylesheet" href="kit.css"><script src="kit.js"></script>
+<style>
+.ev{display:flex;align-items:stretch;gap:12px;padding:10px 0;border-bottom:1px solid var(--line);cursor:pointer}
+.ev:last-child{border-bottom:0}
+.ev .bar{width:4px;border-radius:2px;background:var(--c);flex:none}
+.ev .t{width:64px;flex:none;font-size:13px;white-space:nowrap;color:var(--muted);font-variant-numeric:tabular-nums;padding-top:2px}
+.ev .grow{min-width:0;flex:1}
+.ev b{display:block;font-weight:600}
+.ev small{color:var(--muted);font-size:12px}
+.legend{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:12px;color:var(--muted)}
+.legend i{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:5px;vertical-align:1px}
+.colors{display:flex;gap:10px}
+.colors button{width:30px;height:30px;border-radius:50%;border:2px solid var(--line)}
+.colors button[aria-pressed="true"]{box-shadow:0 0 0 3px var(--accent)}
+</style></head><body><div class="app" id="app"></div>
+<script>
+/* Calendar: one grid for everything — events, reminders, Today tasks and habits — plus plain-words input and alarms. */
+let data = store.load("calendar", { events: [] }), view = "month", month = new Date(), sel = new Date(), entry, preview;
+month.setDate(1);
+const COLORS = ["#8C6EFF", "#2CCFEA", "#3DD3A0", "#F2B24C", "#FF6E8C"];
+const KIND = { remind: { color: "#F472B6", icon: "bell", text: "Напоминание" }, task: { color: "#38BDF8", icon: "today", text: "Today" }, habit: { color: "#34D399", icon: "flame", text: "Привычки" } };
+const save = () => { store.save("calendar", data); syncAlarms(); };
+const app = $("app");
+const head = header({ title: "Calendar", app: "calendar", actions: [{ icon: "plus", label: "Новое событие", on: () => editEvent(null, sel) }] });
+
+/* everything that happens on one day, from every program */
+function dayItems(d){
+  const from = startOfDay(d), to = addDays(from, 1), k = dayKey(d), out = [];
+  data.events.forEach(e => occurrences({ at: e.start, repeat: e.repeat, start: e.created && e.created < e.start ? e.created : e.start - 1, until: e.until, skip: e.skip }, from, to).forEach(t => {
+    out.push({ kind: "event", at: e.allDay ? null : t, allDay: e.allDay, title: e.title, color: e.color || COLORS[0], ev: e, mins: e.end ? Math.round((e.end - e.start) / 6e4) : 0 });
+  }));
+  remindData().items.forEach(r => { if (r.done && !r.repeat) { const t = new Date(r.at); if (t >= from && t < to) out.push({ kind: "remind", at: t, title: r.title, color: KIND.remind.color, done: true }); return; }
+    occurrences(r, from, to).forEach(t => out.push({ kind: "remind", at: t, title: r.title, color: KIND.remind.color, repeat: r.repeat })); });
+  store.load("today", { tasks: [] }).tasks.forEach(t => {
+    if (t.repeat ? t.repeat.days.includes(wd(d)) && (!t.created || startOfDay(new Date(t.created)) <= from) : t.day === k) {
+      let at = null; if (t.time) { const [hh, mm] = t.time.split(":").map(Number); at = new Date(from); at.setHours(hh, mm, 0, 0); }
+      out.push({ kind: "task", at, title: t.title, color: KIND.task.color, done: t.repeat ? (t.doneDays || []).includes(k) : !!t.done });
+    }
+  });
+  const hb = store.load("goals", { habits: [] }).habits.filter(x => x.days.includes(wd(d)));
+  if (hb.length && from <= startOfDay(new Date())) out.push({ kind: "habit", at: null, title: "Привычки: " + hb.filter(x => x.done.includes(k)).length + " из " + hb.length, color: KIND.habit.color, done: hb.every(x => x.done.includes(k)) });
+  const rank = x => x.at ? x.at.getTime() : x.allDay ? -1 : 9e15;   // all-day events, then by time, then tasks without a time
+  return out.sort((a, b) => rank(a) - rank(b) || (a.kind === "event" ? -1 : 1));
+}
+
+/* «завтра в 15 встреча с Ромой на 2 часа», «12 марта день рождения», «каждый вторник в 19 тренировка», «с 10 до 12 лекция» */
+function parseEvent(text){
+  let s = " " + text + " ", mins = 0, endT = null, m;
+  if ((m = s.match(/\sс\s(\d{1,2})(?:[:.](\d{2}))?\sдо\s(\d{1,2})(?:[:.](\d{2}))?\s/i))) { endT = [Number(m[3]), Number(m[4] || 0)]; s = s.replace(m[0], " в " + m[1] + ":" + (m[2] || "00") + " "); }
+  if ((m = s.match(/\sна\s(\d+(?:[.,]\d+)?|полчаса|час)\s?(ч|час(?:а|ов)?|мин(?:ут[ауы]?)?)?\s/i)) && (m[2] || /полчаса|час/.test(m[1]))) {
+    const n = m[1] === "полчаса" ? 0.5 : m[1] === "час" ? 1 : parseFloat(m[1].replace(",", "."));
+    mins = m[1] === "полчаса" ? 30 : /^м/i.test(m[2] || "") ? n : Math.round(n * 60); s = s.replace(m[0], " ");
+  }
+  const w = parseWhen(s);
+  const start = w.date || new Date(sel.getFullYear(), sel.getMonth(), sel.getDate(), 0, 0);
+  const allDay = !w.time;
+  if (endT && w.time) { const e = new Date(start); e.setHours(endT[0], endT[1], 0, 0); if (e > start) mins = Math.round((e - start) / 6e4); }
+  if (!allDay && !mins) mins = 60;
+  return { title: w.rest, start, allDay, mins, repeat: w.repeat };
+}
+function showPreview(){
+  const t = entry.value.trim(); preview.innerHTML = ""; preview.hidden = !t; if (!t) return;
+  const p = parseEvent(t);
+  preview.append(h("span", { class: "muted", text: "Понял так: " }), h("b", { text: (p.title || "без названия") }), " · " + dayTitle(p.start) + (p.allDay ? ", весь день" : ", " + timeStr(p.start) + "–" + timeStr(new Date(p.start.getTime() + p.mins * 6e4))) + (p.repeat ? " · " + repeatText(p.repeat) : ""));
+}
+function addFromEntry(){
+  const t = entry.value.trim(); if (!t) return;
+  const p = parseEvent(t); if (!p.title) { toast("Напиши, что за событие"); return; }
+  const e = { id: uid(), title: p.title, start: p.start.getTime(), end: p.allDay ? null : p.start.getTime() + p.mins * 6e4, allDay: p.allDay, color: COLORS[data.events.length % COLORS.length], repeat: p.repeat, alarm: p.allDay ? null : 15, created: Date.now() };
+  data.events.push(e); save(); entry.value = ""; sel = new Date(p.start); month = new Date(sel.getFullYear(), sel.getMonth(), 1); render();
+  toast("Добавлено на " + whenWord(p.start) + (p.allDay ? "" : " в " + timeStr(p.start)), () => { data.events = data.events.filter(x => x !== e); save(); render(); });
+}
+
+function render(){
+  app.innerHTML = ""; app.append(head);
+  head.setSub(longDate(new Date()));
+  const page = h("div", { class: "stack" }); app.append(page);
+  entry = h("input", { class: "field", placeholder: "«завтра в 15 встреча на 2 часа»", enterkeyhint: "done", oninput: showPreview, onkeydown: e => { if (e.key === "Enter") { e.preventDefault(); addFromEntry(); } } });
+  preview = h("div", { class: "preview", hidden: true });
+  page.append(h("div", { class: "card" }, h("div", { class: "entry" }, entry, h("button", { class: "btn primary", text: "Добавить", onclick: addFromEntry })), preview));
+  if (view === "month") renderMonth(page); else renderAgenda(page);
+  app.append(tabbar([{ id: "month", icon: "calendar", text: "Месяц" }, { id: "agenda", icon: "list", text: "Список" }], view, v => { view = v; render(); scrollTo(0, 0); }));
+}
+function renderMonth(page){
+  const card = h("div", { class: "card" }); page.append(card);
+  card.append(h("div", { class: "between", style: "margin-bottom:8px" },
+    h("button", { class: "iconbtn", "aria-label": "Прошлый месяц", onclick: () => { month.setMonth(month.getMonth() - 1); render(); } }, icon("back")),
+    h("button", { style: "font-family:var(--f-display);font-weight:700;font-size:17px", text: MONTHS[month.getMonth()] + " " + month.getFullYear(), onclick: () => { month = new Date(); month.setDate(1); sel = new Date(); render(); } }),
+    h("button", { class: "iconbtn", "aria-label": "Следующий месяц", style: "transform:scaleX(-1)", onclick: () => { month.setMonth(month.getMonth() + 1); render(); } }, icon("back"))));
+  const g = h("div", { class: "cal" }); card.append(g);
+  WD_SHORT.forEach(w => g.append(h("div", { class: "wd", text: w })));
+  let d = addDays(month, -(wd(month) - 1));
+  for (let i = 0; i < 42; i++, d = addDays(d, 1)) {
+    if (i === 35 && d.getMonth() !== month.getMonth()) break;
+    const items = dayItems(d), dots = h("span", { class: "dots" }), seen = new Set();
+    items.forEach(it => { if (seen.size < 4 && !seen.has(it.color)) { seen.add(it.color); dots.append(h("i", { style: "background:" + it.color })); } });
+    const day = new Date(d);
+    g.append(h("button", { class: (d.getMonth() !== month.getMonth() ? "out " : "") + (dayKey(d) === todayKey() ? "today " : "") + (dayKey(d) === dayKey(sel) ? "sel" : ""), "aria-label": dayTitle(d) + (items.length ? ", " + items.length + " дел" : ""), onclick: () => { sel = day; if (day.getMonth() !== month.getMonth()) month = new Date(day.getFullYear(), day.getMonth(), 1); render(); } }, h("span", { text: d.getDate() }), dots));
+  }
+  card.append(h("div", { class: "legend", style: "margin-top:10px" }, h("span", {}, h("i", { style: "background:" + COLORS[0] }), "события"), ...["remind", "task", "habit"].map(k => h("span", {}, h("i", { style: "background:" + KIND[k].color }), KIND[k].text))));
+  page.append(dayCard(sel, true));
+}
+function dayCard(d, withAdd){
+  const items = dayItems(d), c = h("div", { class: "card" });
+  c.append(h("div", { class: "between", style: "margin-bottom:4px" }, h("b", { text: whenWord(d).replace(/^./, x => x.toUpperCase()) + (/\d/.test(whenWord(d)) ? "" : ", " + dayTitle(d)) }),
+    withAdd ? h("button", { class: "btn sm ghost", onclick: () => editEvent(null, d) }, icon("plus"), "Событие") : null));
+  if (!items.length) { c.append(h("p", { class: "muted small", style: "margin:6px 0 0", text: "Свободный день." })); return c; }
+  items.forEach(it => c.append(h("div", { class: "ev", style: "--c:" + it.color + (it.done ? ";opacity:.55" : ""), onclick: () => openItem(it, d) },
+    h("span", { class: "bar" }), h("span", { class: "t", text: it.at ? timeStr(it.at) : it.allDay ? "весь день" : "" }),
+    h("div", { class: "grow" }, h("b", { style: it.done ? "text-decoration:line-through" : "", text: it.title }),
+      h("small", { text: it.kind === "event" ? (it.mins && it.at ? "до " + timeStr(new Date(it.at.getTime() + it.mins * 6e4)) : "") + (it.ev.repeat ? (it.mins ? " · " : "") + repeatText(it.ev.repeat) : "") + (it.ev.alarm != null && !it.allDay ? " · 🔔" : "") : KIND[it.kind].text + (it.repeat ? " · " + repeatText(it.repeat) : "") })))));
+  return c;
+}
+function openItem(it, d){
+  if (it.kind === "event") return editEvent(it.ev);
+  location.href = it.kind === "remind" ? "remind.html" : it.kind === "task" ? "today.html" : "goals.html#habits";
+}
+function renderAgenda(page){
+  let any = false;
+  for (let i = 0; i < 21; i++) { const d = addDays(new Date(), i), items = dayItems(d); if (!items.length) continue; any = true; page.append(dayCard(d, false)); }
+  if (!any) page.append(h("div", { class: "card" }, emptyState("Три недели свободны", "Добавь событие строкой сверху.")));
+}
+
+function editEvent(e, day){
+  const isNew = !e;
+  if (isNew) { const s = new Date(day || new Date()); const now = new Date(); s.setHours(dayKey(s) === todayKey() ? Math.min(23, now.getHours() + 1) : 10, 0, 0, 0); e = { id: uid(), title: "", start: s.getTime(), end: s.getTime() + 36e5, allDay: false, color: COLORS[0], repeat: null, alarm: 15, created: Date.now() }; }
+  let title, allDay = e.allDay, startIn, dateIn, dur, rep = e.repeat ? e.repeat.days.slice() : [], alarm, color = e.color, timeBox, dateBox;
+  sheet(isNew ? "Новое событие" : "Событие", body => {
+    title = field(body, "Что", e.title, "Например: встреча с Ромой");
+    toggle(body, null, ["Со временем", "Весь день"], allDay ? 1 : 0, i => { allDay = i === 1; timeBox.hidden = allDay; dateBox.hidden = !allDay; });
+    timeBox = h("div"); dateBox = h("div"); body.append(timeBox, dateBox);
+    startIn = field(timeBox, "Начало", toLocalInput(new Date(e.start)), "", { type: "datetime-local" });
+    dur = picker(timeBox, "Длится", [15, 30, 45, 60, 90, 120, 180, 240].map(m => ({ value: String(m), text: mins(m) })), String(e.end ? Math.round((e.end - e.start) / 6e4) : 60));
+    alarm = picker(timeBox, "Напомнить", [{ value: "", text: "Не напоминать" }, { value: "0", text: "В момент начала" }, { value: "10", text: "За 10 минут" }, { value: "15", text: "За 15 минут" }, { value: "30", text: "За 30 минут" }, { value: "60", text: "За час" }, { value: "1440", text: "За день" }], e.alarm == null ? "" : String(e.alarm));
+    dateIn = field(dateBox, "День", dayKey(new Date(e.start)), "", { type: "date" });
+    timeBox.hidden = allDay; dateBox.hidden = !allDay;
+    dayChips(body, "Повторять (не выбрано — один раз)", rep, d => rep = d);
+    body.append(h("label", { text: "Цвет" }));
+    const cw = h("div", { class: "colors" }); COLORS.forEach(c => cw.append(h("button", { type: "button", "aria-label": "Цвет", "aria-pressed": String(c === color), style: "background:" + c, onclick: ev => { color = c; cw.querySelectorAll("button").forEach(b => b.setAttribute("aria-pressed", String(b === ev.currentTarget))); } }))); body.append(cw);
+    if (!isNew) body.append(h("button", { class: "btn sm ghost", type: "button", style: "margin-top:14px", onclick: () => addToPhoneCalendar(e.title, new Date(e.start), e.end ? (e.end - e.start) / 6e4 : 60, e.alarm || 0, e.repeat) }, icon("calplus"), "В календарь телефона"));
+  }, () => {
+    const t = title.value.trim(); if (!t) return "Напиши, что за событие.";
+    let s;
+    if (allDay) { if (!dateIn.value) return "Выбери день."; s = fromKey(dateIn.value); }
+    else { s = fromLocalInput(startIn.value); if (!s) return "Выбери время начала."; }
+    Object.assign(e, { title: t, allDay, start: s.getTime(), end: allDay ? null : s.getTime() + Number(dur.value) * 6e4, alarm: allDay || alarm.value === "" ? null : Number(alarm.value), color, repeat: rep.length ? { kind: rep.length === 7 ? "daily" : "weekly", days: rep } : e.repeat && (e.repeat.kind === "monthly" || e.repeat.kind === "yearly") ? e.repeat : null });
+    if (isNew) data.events.push(e); save(); sel = new Date(e.start); month = new Date(sel.getFullYear(), sel.getMonth(), 1); render(); return null;
+  }, { focus: isNew, saveText: isNew ? "Добавить" : "Сохранить", onDelete: isNew ? null : () => { const i = data.events.indexOf(e); data.events.splice(i, 1); save(); render(); toast("Событие удалено", () => { data.events.splice(i, 0, e); save(); render(); }); } });
+}
+window.pageBack = () => { if (view !== "month") { view = "month"; render(); return true; } return false; };
+render();
+</script></body></html>

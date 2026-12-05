@@ -1,0 +1,199 @@
+<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#0B0E1E">
+<title>Diary · Orbit</title><link rel="manifest" href="manifest.webmanifest"><link rel="apple-touch-icon" href="apple-touch-icon.png"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><meta name="apple-mobile-web-app-title" content="Orbit">
+<link rel="stylesheet" href="kit.css"><script src="kit.js"></script>
+<style>
+.entryc{display:block;width:100%;text-align:left;background:var(--surface);border:1px solid var(--line);border-radius:var(--r);padding:14px 16px;box-shadow:var(--shadow)}
+.entryc .top2{display:flex;align-items:center;gap:10px;margin-bottom:4px}
+.entryc .mood{font-size:22px;line-height:1}
+.entryc b{font-family:var(--f-display);font-size:16px;display:block}
+.entryc small{color:var(--faint);font-size:12px}
+.entryc p{margin:6px 0 0;color:var(--muted);font-size:14px;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;white-space:pre-line}
+.moods{display:flex;justify-content:space-between;gap:6px}
+.moods button{flex:1;font-size:28px;padding:8px 0;border-radius:14px;background:var(--surface2);filter:grayscale(.8);opacity:.6}
+.moods button[aria-pressed="true"]{filter:none;opacity:1;box-shadow:inset 0 0 0 2px var(--accent)}
+.mcal{display:grid;grid-template-columns:repeat(7,1fr);gap:5px;text-align:center}
+.mcal .wd{font-size:11px;color:var(--faint)}
+.mcal span{aspect-ratio:1;border-radius:10px;display:grid;place-items:center;font-size:12px;background:var(--surface2);color:var(--muted)}
+.mcal span.blank{background:none}
+.lockbox{text-align:center;padding:30px 18px}
+.lockbox svg{width:44px;height:44px;color:var(--accent);margin-bottom:8px}
+.prompt{font-size:13px}
+</style></head><body><div class="app" id="app"></div>
+<script>
+/* Diary: a few lines a day, mood, «в этот день» from past years, the evening summary from Today — and an optional password (the entries are then encrypted on the phone). */
+const MOODS = ["😞", "😕", "😐", "🙂", "😄"], MOOD_TEXT = ["плохо", "так себе", "нормально", "хорошо", "отлично"], MOOD_COL = ["#FF6E8C", "#F2B24C", "#9AA3C7", "#3DD3A0", "#2CCFEA"];
+const PROMPTS = ["Три хорошие вещи за сегодня", "Что я понял сегодня", "За что я благодарен", "Что было трудным и как я справился", "Чего жду от завтра"];
+let raw = store.load("diary", { mode: "none", entries: [] }), entries = null, key = null, view = "list", q = "", tag = "", mMonth = new Date();
+mMonth.setDate(1);
+const CAN_LOCK = !!(window.crypto && crypto.subtle);
+const app = $("app");
+const head = header({ title: "Diary", app: "diary", actions: [{ icon: "plus", label: "Новая запись", on: () => entries && editEntry(null) }, { icon: "gear", label: "Настройки", on: () => entries && settingsForm() }] });
+
+/* ── encryption: PBKDF2 → AES-GCM; the password is never stored ── */
+const enc = new TextEncoder(), dec = new TextDecoder();
+const b64 = buf => { const u = new Uint8Array(buf); let s = ""; for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000)); return btoa(s); };
+const unb64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
+async function deriveKey(pass, salt){
+  const base = await crypto.subtle.importKey("raw", enc.encode(pass), "PBKDF2", false, ["deriveKey"]);
+  return crypto.subtle.deriveKey({ name: "PBKDF2", salt, iterations: 200000, hash: "SHA-256" }, base, { name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]);
+}
+async function encryptAll(list){
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const ct = await crypto.subtle.encrypt({ name: "AES-GCM", iv }, key.k, enc.encode(JSON.stringify(list)));
+  return { mode: "pass", salt: key.salt, iv: b64(iv), data: b64(ct), count: list.length, updated: Date.now() };
+}
+async function save(){
+  if (raw.mode === "pass" && key) raw = await encryptAll(entries);
+  else raw = { mode: "none", entries };
+  store.save("diary", raw);
+}
+async function unlock(pass){
+  const k = await deriveKey(pass, unb64(raw.salt));
+  const pt = await crypto.subtle.decrypt({ name: "AES-GCM", iv: unb64(raw.iv) }, k, unb64(raw.data));   // throws on a wrong password
+  key = { k, salt: raw.salt }; entries = JSON.parse(dec.decode(pt));
+}
+async function setPassword(pass){
+  if (!pass) { key = null; raw.mode = "none"; await save(); return; }
+  const salt = crypto.getRandomValues(new Uint8Array(16));
+  key = { k: await deriveKey(pass, salt), salt: b64(salt) }; raw.mode = "pass"; await save();
+}
+
+/* ── helpers ── */
+const tagsOf = e => [...new Set([...(e.tags || []), ...((e.text + " " + (e.title || "")).match(/#[\wа-яё]+/gi) || []).map(t => t.slice(1).toLowerCase())])];
+const byDay = () => { const m = {}; entries.forEach(e => (m[e.day] = m[e.day] || []).push(e)); return m; };
+function streak(){ const days = new Set(entries.map(e => e.day)); let n = 0, d = new Date(); if (!days.has(dayKey(d))) d = addDays(d, -1); while (days.has(dayKey(d))) { n++; d = addDays(d, -1); } return n; }
+function onThisDay(){
+  const t = new Date(), out = [];
+  entries.forEach(e => { const d = fromKey(e.day); if (e.day === todayKey()) return;
+    if (d.getDate() === t.getDate() && (d.getMonth() !== t.getMonth() || d.getFullYear() !== t.getFullYear())) out.push({ e, ago: d.getFullYear() !== t.getFullYear() && d.getMonth() === t.getMonth() ? (t.getFullYear() - d.getFullYear()) + " " + plural(t.getFullYear() - d.getFullYear(), "год", "года", "лет") + " назад" : ((t.getFullYear() - d.getFullYear()) * 12 + t.getMonth() - d.getMonth()) + " мес. назад" }); });
+  return out.sort((a, b) => a.e.day.localeCompare(b.e.day));
+}
+
+function render(){
+  app.innerHTML = ""; app.append(head);
+  const page = h("div", { class: "stack" }); app.append(page);
+  if (!entries) return renderLock(page);
+  head.setSub(entries.length + " " + plural(entries.length, "запись", "записи", "записей") + (raw.mode === "pass" ? " · 🔒" : ""));
+  if (view === "list") renderList(page); else renderMood(page);
+  app.append(tabbar([{ id: "list", icon: "diary", text: "Записи" }, { id: "mood", icon: "chart", text: "Настроение" }], view, v => { view = v; render(); scrollTo(0, 0); }));
+}
+function renderLock(page){
+  head.setSub("закрыт паролем");
+  let pass, err;
+  const box = h("form", { class: "card lockbox", onsubmit: async e => { e.preventDefault(); err.textContent = ""; const btn = box.querySelector("button"); btn.disabled = true; btn.textContent = "Открываю…";
+    try { await unlock(pass.value); render(); } catch (x) { err.textContent = "Пароль не подошёл."; btn.disabled = false; btn.textContent = "Открыть"; pass.select(); } } },
+    icon("lock"), h("div", { class: "big", style: "font-size:22px", text: "Дневник закрыт" }), h("p", { class: "muted", text: (raw.count || 0) + " " + plural(raw.count || 0, "запись", "записи", "записей") + " зашифрованы на этом телефоне." }));
+  pass = h("input", { class: "field", type: "password", placeholder: "Пароль", autocomplete: "current-password", style: "text-align:center" });
+  err = h("div", { class: "err" });
+  box.append(pass, err, h("button", { class: "btn primary", style: "width:100%;margin-top:12px", type: "submit", text: "Открыть" }));
+  page.append(box); setTimeout(() => pass.focus(), 100);
+  if (!CAN_LOCK) err.textContent = "Этот браузер не умеет расшифровывать — открой дневник в приложении Orbit или в Safari/Chrome.";
+}
+function renderList(page){
+  /* the evening summary from Today waits here */
+  const inbox = store.load("diaryInbox", { items: [] });
+  if (inbox.items.length) page.append(h("div", { class: "banner acc" }, h("div", { class: "grow" }, h("b", { text: "Итог дня из Today" }), h("div", { class: "small", text: inbox.items.length > 1 ? inbox.items.length + " итога ждут" : "«" + inbox.items[0].text.slice(0, 80) + (inbox.items[0].text.length > 80 ? "…" : "") + "»" })),
+    h("button", { class: "btn sm primary", text: "В дневник", onclick: takeInbox })));
+  const td = entries.find(e => e.day === todayKey()), s = streak();
+  page.append(h("div", { class: "card" }, h("div", { class: "between" }, h("b", { text: td ? "Сегодня уже записано ✓" : "Как прошёл день?" }), s > 1 ? h("span", { class: "pill", text: "🔥 " + s + " " + plural(s, "день", "дня", "дней") }) : null),
+    td ? h("p", { class: "muted small", style: "margin:6px 0 0", text: "Можно дописать — нажми на запись ниже." }) :
+      h("div", {}, h("div", { class: "moods", style: "margin-top:10px" }, MOODS.map((m, i) => h("button", { "aria-label": MOOD_TEXT[i], text: m, onclick: () => editEntry(null, { mood: i + 1 }) }))),
+        h("div", { class: "chips scroll", style: "margin-top:10px" }, PROMPTS.map(p => h("button", { class: "chip prompt", text: p, onclick: () => editEntry(null, { title: p }) }))))));
+  const otd = onThisDay();
+  if (otd.length) page.append(h("div", { class: "card" }, h("b", { text: "📅 В этот день" }), ...otd.slice(-3).map(({ e, ago }) => h("button", { style: "display:block;width:100%;text-align:left;margin-top:10px", onclick: () => editEntry(e) }, h("div", { class: "small muted", text: ago + " · " + MOODS[(e.mood || 3) - 1] }), h("div", { text: e.title || e.text.slice(0, 80) })))));
+  if (entries.length > 3) page.append(h("input", { class: "field", type: "search", placeholder: "Найти в дневнике", value: q, oninput: ev => { q = ev.target.value; drawList(); } }));
+  const tags = {}; entries.forEach(e => tagsOf(e).forEach(t => tags[t] = (tags[t] || 0) + 1));
+  const tl = Object.keys(tags).sort((a, b) => tags[b] - tags[a]).slice(0, 12);
+  if (tl.length) page.append(h("div", { class: "chips scroll" }, tl.map(t => h("button", { class: "chip", "aria-pressed": String(tag === t), text: "#" + t, onclick: () => { tag = tag === t ? "" : t; render(); } }))));
+  page.append(h("div", { class: "stack", id: "list" })); drawList();
+}
+function drawList(){
+  const list = $("list"); if (!list) return; list.innerHTML = "";
+  const w = q.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const es = entries.filter(e => (!tag || tagsOf(e).includes(tag)) && w.every(x => ((e.title || "") + " " + e.text).toLowerCase().includes(x))).sort((a, b) => b.day.localeCompare(a.day) || b.created - a.created);
+  if (!entries.length) { list.append(h("div", { class: "card" }, emptyState("Дневник пуст", "Пара строк вечером — и через год здесь будет история твоего года."))); return; }
+  if (!es.length) { list.append(h("div", { class: "card" }, emptyState("Ничего не нашлось", ""))); return; }
+  let last = "";
+  es.forEach(e => {
+    const d = fromKey(e.day), mk = MONTHS[d.getMonth()] + " " + d.getFullYear();
+    if (mk !== last) { list.append(h("div", { class: "lbl", text: mk })); last = mk; }
+    list.append(h("button", { class: "entryc", onclick: () => editEntry(e) },
+      h("div", { class: "top2" }, h("span", { class: "mood", text: MOODS[(e.mood || 3) - 1] }), h("div", { class: "grow" }, h("b", { text: e.title || "Без заголовка" }), h("small", { text: longDate(d) }))),
+      h("p", { text: e.text })));
+  });
+}
+function editEntry(e, preset){
+  const isNew = !e; preset = preset || {};
+  e = e || { id: uid(), day: todayKey(), title: preset.title || "", text: "", mood: preset.mood || 0, tags: [], created: Date.now() };
+  let title, text, day, mood = e.mood;
+  sheet(isNew ? "Новая запись" : longDate(fromKey(e.day)), body => {
+    const mw = h("div", { class: "moods" }); MOODS.forEach((m, i) => mw.append(h("button", { type: "button", "aria-label": MOOD_TEXT[i], "aria-pressed": String(mood === i + 1), text: m, onclick: ev => { mood = i + 1; mw.querySelectorAll("button").forEach(b => b.setAttribute("aria-pressed", String(b === ev.currentTarget))); } }))); body.append(mw);
+    title = field(body, "Заголовок", e.title, "Коротко о дне");
+    text = area(body, "Запись", e.text, "Что было, что почувствовал, что понял… #метки по желанию", 9);
+    day = field(body, "День", e.day, "", { type: "date", max: todayKey() });
+  }, () => {
+    const t = text.value.trim(), ti = title.value.trim(); if (!t && !ti) return "Напиши хоть пару слов.";
+    Object.assign(e, { title: ti, text: t, mood: mood || 3, day: day.value || todayKey(), updated: Date.now() });
+    if (isNew) entries.push(e); save().then(render); return null;
+  }, { focus: isNew && !preset.mood, saveText: "Сохранить", onDelete: isNew ? null : () => confirmSheet("Удалить запись?", "Запись за " + dayTitle(fromKey(e.day)) + " удалится насовсем.", "Удалить", () => { entries = entries.filter(x => x !== e); save().then(render); }) });
+  if (preset.mood) setTimeout(() => text.focus(), 80);
+}
+function takeInbox(){
+  const inbox = store.load("diaryInbox", { items: [] });
+  inbox.items.forEach(it => {
+    const e = entries.find(x => x.day === it.day);
+    if (e) e.text = (e.text ? e.text + "\n\n" : "") + it.text;
+    else entries.push({ id: uid(), day: it.day, title: "Итог дня", text: it.text, mood: it.mood || 3, tags: [], created: Date.now() });
+  });
+  const n = inbox.items.length; store.save("diaryInbox", { items: [] }); save().then(() => { render(); toast(n > 1 ? "Добавлено итогов: " + n : "Итог дня — в дневнике"); });
+}
+function renderMood(page){
+  const map = byDay(), dm = new Date(mMonth);
+  const card = h("div", { class: "card" }); page.append(card);
+  card.append(h("div", { class: "between", style: "margin-bottom:10px" },
+    h("button", { class: "iconbtn", "aria-label": "Раньше", onclick: () => { mMonth.setMonth(mMonth.getMonth() - 1); render(); } }, icon("back")),
+    h("b", { style: "font-family:var(--f-display);font-size:17px", text: MONTHS[dm.getMonth()] + " " + dm.getFullYear() }),
+    h("button", { class: "iconbtn", "aria-label": "Позже", style: "transform:scaleX(-1)", onclick: () => { mMonth.setMonth(mMonth.getMonth() + 1); render(); } }, icon("back"))));
+  const g = h("div", { class: "mcal" }); card.append(g);
+  WD_SHORT.forEach(w => g.append(h("div", { class: "wd", text: w })));
+  for (let i = 1; i < wd(dm); i++) g.append(h("span", { class: "blank" }));
+  const days = new Date(dm.getFullYear(), dm.getMonth() + 1, 0).getDate(), moods = [];
+  for (let d = 1; d <= days; d++) { const k = dayKey(new Date(dm.getFullYear(), dm.getMonth(), d)), es = map[k];
+    if (es) { const m = Math.round(es.reduce((a, e) => a + (e.mood || 3), 0) / es.length); moods.push(m); g.append(h("span", { style: "background:" + MOOD_COL[m - 1] + ";color:#0b0e1e;font-weight:700;cursor:pointer", title: MOOD_TEXT[m - 1], text: d, onclick: () => editEntry(es[0]) })); }
+    else g.append(h("span", { text: d })); }
+  card.append(h("div", { class: "legend small muted", style: "display:flex;gap:10px;flex-wrap:wrap;margin-top:12px" }, MOODS.map((m, i) => h("span", {}, h("i", { style: "display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:4px;background:" + MOOD_COL[i] }), MOOD_TEXT[i]))));
+  if (moods.length) {
+    const avg = moods.reduce((a, b) => a + b, 0) / moods.length;
+    page.append(h("div", { class: "card" }, h("div", { class: "trio", style: "text-align:center" },
+      h("div", {}, h("span", { class: "small muted", text: "записей" }), h("b", { text: String(moods.length) })),
+      h("div", {}, h("span", { class: "small muted", text: "в среднем" }), h("b", { text: MOODS[Math.round(avg) - 1] + " " + MOOD_TEXT[Math.round(avg) - 1] })),
+      h("div", {}, h("span", { class: "small muted", text: "хороших дней" }), h("b", { text: moods.filter(m => m >= 4).length + "" })))));
+  }
+  /* which weekdays feel best — over all time */
+  const wdm = [0, 0, 0, 0, 0, 0, 0].map(() => []); entries.forEach(e => wdm[wd(fromKey(e.day)) - 1].push(e.mood || 3));
+  if (entries.length >= 5) {
+    const bars = h("div", { class: "bars" });
+    wdm.forEach((l, i) => { const a = l.length ? l.reduce((x, y) => x + y, 0) / l.length : 0; bars.append(h("div", {}, h("span", { text: l.length ? MOODS[Math.round(a) - 1] : "" }), h("i", { style: "height:" + (a ? a / 5 * 70 : 3) + "px;background:" + (a ? MOOD_COL[Math.round(a) - 1] : "") }), h("span", { text: WD_SHORT[i] }))); });
+    page.append(h("div", { class: "card" }, h("b", { text: "Настроение по дням недели" }), h("div", { style: "margin-top:12px" }, bars)));
+  }
+}
+function settingsForm(){
+  let p1, p2;
+  sheet("Пароль дневника", body => {
+    if (!CAN_LOCK) { body.append(h("p", { class: "muted", text: "Этот браузер не поддерживает шифрование. В приложении Orbit, Safari и Chrome — работает." })); return; }
+    body.append(h("p", { class: "small muted", style: "margin:0", text: raw.mode === "pass" ? "Дневник зашифрован. Можно сменить пароль или убрать его." : "С паролем записи шифруются прямо на телефоне. Без пароля их не прочитать — даже из резервной копии." }));
+    p1 = field(body, raw.mode === "pass" ? "Новый пароль (пусто — убрать пароль)" : "Пароль", "", "", { type: "password", autocomplete: "new-password" });
+    p2 = field(body, "Ещё раз", "", "", { type: "password", autocomplete: "new-password" });
+    body.append(h("p", { class: "hint", style: "color:var(--warn)", text: "Забытый пароль восстановить нельзя — записи пропадут. Запиши его где-нибудь." }));
+  }, CAN_LOCK ? () => {
+    if (p1.value !== p2.value) return "Пароли не совпадают.";
+    if (p1.value && p1.value.length < 4) return "Пароль — хотя бы 4 знака.";
+    if (!p1.value && raw.mode !== "pass") return "Придумай пароль.";
+    setPassword(p1.value).then(() => { render(); toast(p1.value ? "Пароль установлен — записи зашифрованы" : "Пароль убран"); });
+    return null;
+  } : null, { saveText: raw.mode === "pass" ? "Сохранить" : "Поставить пароль" });
+}
+window.pageBack = () => { if (view !== "list") { view = "list"; render(); return true; } return false; };
+if (raw.mode !== "pass") entries = raw.entries || [];
+render();
+</script></body></html>

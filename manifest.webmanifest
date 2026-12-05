@@ -1,0 +1,23 @@
+{
+  "name": "Orbit",
+  "short_name": "Orbit",
+  "description": "Задачи, напоминания, деньги, заметки, цели, фокус и дневник — в одном приложении",
+  "lang": "ru",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#0B0E1E",
+  "theme_color": "#0B0E1E",
+  "icons": [
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ],
+  "shortcuts": [
+    { "name": "Today", "url": "./today.html#add" },
+    { "name": "Remind", "url": "./remind.html" },
+    { "name": "Summa", "url": "./summa.html" },
+    { "name": "Заметка", "url": "./notes.html#new" }
+  ]
+}
