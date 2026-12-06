@@ -167,6 +167,8 @@ button.chip:active{border-color:var(--accent)}
 .toast button{color:var(--bg);font-weight:700;text-decoration:underline}
 .banner{font-size:13px;padding:10px 12px;border-radius:12px;background:color-mix(in srgb,var(--warn) 14%,transparent);border:1px solid color-mix(in srgb,var(--warn) 40%,transparent)}
 [hidden]{display:none!important}
+.whole{display:flex;justify-content:space-between;align-items:center;gap:10px;width:100%;margin-top:12px;padding:10px 12px;border-radius:12px;background:var(--surface2,rgba(127,127,127,.08));border:1px solid var(--line,rgba(127,127,127,.2));color:inherit;text-align:left}
+.whole b{font-size:17px}.whole .acc{color:var(--accent,#7c5cff)}
 </style><style id="orbit-themes">/* Orbit for the phone: the nine styles of Orbit on the PC (src/Core/Theme.cs), the same colours and the same names.
    The chosen one is on <html data-theme="…">; it is synchronized between the PC, iPhone and Android. Summa uses it too. */
 :root,:root[data-theme="neon"]{
@@ -816,10 +818,31 @@ function renderHero(){
     box.append(h("div", { class: "meter", title: "Лимиты на месяц" }, h("i", { class: f > 1 ? "bad" : f > .8 ? "warn" : "", style: "width:" + Math.min(100, f * 100) + "%" })));
     box.append(h("div", { class: "tiny muted", style: "margin-top:4px", text: "Лимиты: " + short(limitedSpent) + " из " + short(budget) }));
   }
+  /* the whole balance: given once, then income adds and spending takes */
+  const whole = wholeBalance();
+  box.append(h("button", { class: "whole", type: "button", onclick: wholeForm },
+    h("span", { class: "lbl", text: "Баланс — всего денег" }),
+    whole == null ? h("span", { class: "small acc", text: "Указать, сколько у тебя сейчас →" }) : h("b", { class: "num" + (whole < 0 ? " bad" : ""), text: money(whole) + (mainCur() === "UZS" ? " сум" : "") })));
   box.append(h("div", { class: "trio" },
     h("div", {}, h("span", { class: "lbl", text: "Доход" }), h("b", { class: "num good", text: got > 0 ? "+" + short(got) : "—" })),
     h("div", {}, h("span", { class: "lbl", text: "Остаток" }), h("b", { class: "num" + (rest < 0 ? " bad" : ""), text: (got + exp) > 0 ? (rest < 0 ? "−" : "") + short(Math.abs(rest)) : "—" })),
     h("div", {}, h("span", { class: "lbl", text: "Сегодня" }), h("b", { class: "num", text: short(tx.filter(t => !t.income && dayKey(new Date(t.t)) === todayStr()).reduce((a, t) => a + t.amount, 0)) }))));
+}
+function wholeBalance(){
+  const b = state.balance; if (!b || !b.at) return null;
+  return (+b.amount || 0) + allTx().filter(t => t.t > b.at).reduce((a, t) => a + (t.income ? t.amount : -t.amount), 0);
+}
+function wholeForm(){
+  let amount; const had = wholeBalance();
+  sheet("Баланс — всего денег", body => {
+    body.append(h("p", { class: "muted small", style: "margin:0 0 6px", text: "Сложи всё, что есть сейчас: наличные, карты, счета. Дальше Summa сама ведёт баланс: доход прибавляет, траты вычитает. Разойдётся с реальностью — просто впиши заново." }));
+    if (had != null && state.balance) { const after = allTx().filter(t => t.t > state.balance.at), inc = after.filter(t => t.income).reduce((a, t) => a + t.amount, 0), exp = after.filter(t => !t.income).reduce((a, t) => a + t.amount, 0);
+      body.append(h("p", { class: "small", style: "margin:0 0 6px", text: "С " + new Date(state.balance.at).toLocaleString("ru-RU", { day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" }) + ": было " + money(state.balance.amount) + (inc ? " · +" + money(inc) : "") + (exp ? " · −" + money(exp) : "") })); }
+    amount = field(body, "Сколько сейчас всего", had != null ? String(Math.round(had)) : "", "например 3 млн или $400");
+  }, () => {
+    const p = parseAmount(amount.value); if (!p || !(p.amount >= 0)) return "Напиши сумму, например 3 млн.";
+    state.balance = { amount: Math.round(p.amount), at: Date.now() }; save("state"); render(); return null;
+  }, { focus: true });
 }
 function txRow(t, map){
   const d = new Date(t.t);
@@ -1063,7 +1086,7 @@ function debtForm(d){
    Same format and merge as Summa on the PC (src\Summa\Sync.cs): PBKDF2-SHA256 → AES-256-CBC + HMAC-SHA256,
    and a three-way merge per record against what the gist looked like after this device's last sync. ───────── */
 const GH = { file: "summa-sync.enc", desc: "Summa sync (зашифровано)", iter: 200000, page: "https://github.com/settings/tokens/new?scopes=gist&description=Summa%20sync" };
-const GH_COLS = ["tx", "subs", "incomes", "debts", "jars", "budgets", "learned"], GH_SCAL = ["rate", "kzt", "rateDate", "customExp", "customInc"];
+const GH_COLS = ["tx", "subs", "incomes", "debts", "jars", "budgets", "learned"], GH_SCAL = ["rate", "kzt", "rateDate", "customExp", "customInc", "balance"];
 function ghDefaults(){ return { token: "", pass: "", gist: "", last: "", error: "", on: false }; }
 var gh = (() => { try { return Object.assign(ghDefaults(), JSON.parse(localStorage.getItem("summa.gh") || "{}")); } catch (e) { return ghDefaults(); } })();
 var ghBusy = false, ghApplying = false, ghTimer = null, ghLastRun = 0, ghStarted = false;   // var: save() may run before this line
@@ -1083,6 +1106,7 @@ function ghCanonOf(st, ms){
   (st.budgets || []).forEach(b => { if (b && b.cat) c.budgets[b.cat] = { cat: b.cat, limit: ghR(b.limit, 2) }; });
   Object.keys(st.learned || {}).forEach(k => c.learned[k] = String(st.learned[k]));
   d.s = { rate: ghR(st.rate, 4), kzt: ghR(st.kzt, 4), rateDate: st.rateDate || "", customExp: (st.customExp || []).map(String), customInc: (st.customInc || []).map(String) };
+  if (st.balance && st.balance.at) d.s.balance = { amount: Math.round(+st.balance.amount || 0), at: Math.round(+st.balance.at) };
   return d;
 }
 function ghApplyTo(doc, cur){
@@ -1099,6 +1123,7 @@ function ghApplyTo(doc, cur){
   if ("rateDate" in s) st.rateDate = s.rateDate || "";
   if (Array.isArray(s.customExp)) st.customExp = s.customExp.map(String);
   if (Array.isArray(s.customInc)) st.customInc = s.customInc.map(String);
+  if (s.balance && +s.balance.at > 0) st.balance = { amount: +s.balance.amount || 0, at: +s.balance.at };
   const ms = {};
   vals("tx").sort((a, b) => a.t - b.t).forEach(o => { const ym = ymOf(new Date(+o.t)); (ms[ym] = ms[ym] || []).push({ id: o.id, t: +o.t, title: o.title || "", cat: o.cat || "", amount: +o.amount || 0, orig: +o.orig || 0, cur: o.cur || "UZS", income: !!o.income, src: o.src || "" }); });
   return { st, ms };

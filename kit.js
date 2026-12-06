@@ -242,7 +242,7 @@ const ICONS = {
   keystrokes: "M3 7a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2zM7 9h.01M11 9h.01M15 9h.01M7 13h.01M17 13h.01M8 16h8",
   pulse: "M3 12h4l2-5 4 10 2-5h6",
   library: "M6 12h4M8 10v4M15 11h.01M18 13h.01M7 6h10a5 5 0 0 1 5 5v1a5 5 0 0 1-9 3h-2a5 5 0 0 1-9-3v-1a5 5 0 0 1 5-5z",
-  back: "M15 5l-7 7 7 7", plus: "M12 5v14M5 12h14", check: "M5 12.5l4.5 4.5L19 7.5", close: "M6 6l12 12M18 6L6 18",
+  back: "M15 5l-7 7 7 7", copy: "M9 9h11v11H9zM5 15H4V4h11v1", plus: "M12 5v14M5 12h14", check: "M5 12.5l4.5 4.5L19 7.5", close: "M6 6l12 12M18 6L6 18",
   gear: "M12 15.2a3.2 3.2 0 1 0 0-6.4 3.2 3.2 0 0 0 0 6.4zM19.4 15a1.6 1.6 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.6 1.6 0 0 0-2.8 1.2V21a2 2 0 1 1-4 0v-.1a1.6 1.6 0 0 0-2.8-1.1l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.6 1.6 0 0 0-1.2-2.8H3a2 2 0 1 1 0-4h.1a1.6 1.6 0 0 0 1.1-2.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.6 1.6 0 0 0 2.8-1.2V3a2 2 0 1 1 4 0v.1a1.6 1.6 0 0 0 2.8 1.1l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.6 1.6 0 0 0 1.2 2.8H21a2 2 0 1 1 0 4h-.1a1.6 1.6 0 0 0-1.5 1.2z",
   search: "M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM20 20l-4-4", trash: "M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13",
   edit: "M4 20h4L19 9l-4-4L4 16zM14 6l4 4", play: "M7 4l13 8-13 8z", pause: "M7 4h3v16H7zM14 4h3v16h-3z", stop: "M6 6h12v12H6z",
@@ -403,7 +403,7 @@ function toggle(host, label, items, index, onPick){
   if (label) host.append(h("label", { text: label }));
   const wrap = h("div", { class: "toggle" });
   const btns = items.map((t, i) => h("button", { type: "button", "aria-pressed": String(i === index), text: t, onclick: () => { btns.forEach((b, k) => b.setAttribute("aria-pressed", String(k === i))); onPick(i); } }));
-  wrap.append(...btns); host.append(wrap); return wrap;
+  wrap.append(...btns); if (host) host.append(wrap); return wrap;
 }
 function dayChips(host, label, days, onChange){
   if (label) host.append(h("label", { text: label }));
@@ -519,12 +519,17 @@ function keyForm(then){
    a «minimal» level, Gemini 2.5 a budget of 0; a model that takes neither is asked as is). What worked is remembered per model. */
 async function gFetch(model, body, key, signal){
   const mk = "orbit.gthink." + model; let mode = +(localStorage.getItem(mk) || 0);
-  for (; mode < 3; mode++){
+  for (; mode < 4; mode++){
     const b = JSON.parse(JSON.stringify(body)); b.generationConfig = b.generationConfig || {};
     if (mode === 0) b.generationConfig.thinkingConfig = { thinkingLevel: "minimal" };
     if (mode === 1) b.generationConfig.thinkingConfig = { thinkingBudget: 0 };
-    const r = await fetch("https://generativelanguage.googleapis.com/v1beta/models/" + model + ":generateContent", { method: "POST", headers: { "Content-Type": "application/json", "x-goog-api-key": key }, body: JSON.stringify(b), signal });
-    if (r.status === 400 && mode < 2){ const t = await r.clone().text(); if (!/API_KEY|API key|PERMISSION|location/i.test(t)) { try { localStorage.setItem(mk, String(mode + 1)); } catch (e) {} continue; } }
+    if (mode === 2) b.generationConfig.thinkingConfig = { thinkingLevel: "low" };
+    /* a busy model is left after 30 s and the next one is asked */
+    const ac = new AbortController(), tm = setTimeout(() => ac.abort(), 30000); if (signal) signal.addEventListener("abort", () => ac.abort());
+    let r; try { r = await fetch("https://generativelanguage.googleapis.com/v1beta/models/" + model + ":generateContent", { method: "POST", headers: { "Content-Type": "application/json", "x-goog-api-key": key }, body: JSON.stringify(b), signal: ac.signal }); }
+    catch (e) { clearTimeout(tm); if (signal && signal.aborted) throw e; return { ok: false, status: 504, text: async () => "", clone(){ return this; } }; }
+    clearTimeout(tm);
+    if (r.status === 400 && mode < 3){ const t = await r.clone().text(); if (!/API_KEY|API key|PERMISSION|location/i.test(t)) { try { localStorage.setItem(mk, String(mode + 1)); } catch (e) {} continue; } }
     return r;
   }
 }
@@ -779,7 +784,10 @@ const SYNC = (() => {
       log: (p.log || []).map(l => ({ start: n(l.start), end: n(l.end) })) }) } } },
     diary: { skip: d => d.mode === "pass", cols: { entries: { list: d => d.entries = d.entries || [], canon: e => ({ id: s(e.id), day: s(e.day), title: s(e.title), text: s(e.text), mood: n(e.mood), tags: strs(e.tags), created: n(e.created), updated: n(e.updated) }) } } },
     echo: { cols: { notes: { list: d => d.notes = d.notes || [], canon: x => ({ id: s(x.id), created: n(x.created), title: s(x.title), text: s(x.text), summary: strs(x.summary),
-      tasks: (x.tasks || []).map(t => ({ t: s(t && t.t), done: b(t && t.done) })), dur: Math.round(n(x.dur)), tags: strs(x.tags), pinned: b(x.pinned) }) } } },
+      tasks: (x.tasks || []).map(t => ({ t: s(t && t.t), done: b(t && t.done) })), dur: Math.round(n(x.dur)), tags: strs(x.tags), pinned: b(x.pinned) }) },
+      /* own styles for speech cleaning — the same on every device */
+      styles: { list: d => d.styles = d.styles || [], canon: x => ({ id: s(x.id), name: s(x.name), hint: s(x.hint), instruction: s(x.instruction),
+        tone: Math.max(0, Math.min(4, Math.round(n(x.tone, 2)))), length: Math.max(0, Math.min(4, Math.round(n(x.length, 2)))), form: Math.max(0, Math.min(2, Math.round(n(x.form)))), created: n(x.created) }) } } },
     /* the chosen style: one record, so a change on any device reaches the others (the PC keeps it in core settings) */
     settings: { cols: { prefs: { list: d => { d.prefs = d.prefs || []; if (d.themeAt && !d.prefs.some(p => p && p.id === "theme")) d.prefs.push({ id: "theme", value: d.theme, at: d.themeAt }); return d.prefs; },
       canon: p => ({ id: s(p.id), value: s(p.value), at: n(p.at) }) } } },
@@ -789,7 +797,7 @@ const SYNC = (() => {
   /* Summa: the same file and form as Summa's own sync (summa-sync.enc, boxed as "summa"), so money syncs from every Orbit page,
      not only while Summa is open. These functions are Summa's own, copied from summa-mobile.html. */
   const SUMMA = (() => {
-    const GH_COLS = ["tx", "subs", "incomes", "debts", "jars", "budgets", "learned"], GH_SCAL = ["rate", "kzt", "rateDate", "customExp", "customInc"];
+    const GH_COLS = ["tx", "subs", "incomes", "debts", "jars", "budgets", "learned"], GH_SCAL = ["rate", "kzt", "rateDate", "customExp", "customInc", "balance"];
     const ymOf = d => d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0");
     const uid8 = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
     const ghR = (x, n) => { const f = Math.pow(10, n); return Math.round((+x || 0) * f) / f; };
@@ -807,6 +815,7 @@ const SYNC = (() => {
       (st.budgets || []).forEach(b => { if (b && b.cat) c.budgets[b.cat] = { cat: b.cat, limit: ghR(b.limit, 2) }; });
       Object.keys(st.learned || {}).forEach(k => c.learned[k] = String(st.learned[k]));
       d.s = { rate: ghR(st.rate, 4), kzt: ghR(st.kzt, 4), rateDate: st.rateDate || "", customExp: (st.customExp || []).map(String), customInc: (st.customInc || []).map(String) };
+      if (st.balance && st.balance.at) d.s.balance = { amount: Math.round(+st.balance.amount || 0), at: Math.round(+st.balance.at) };
       return d;
     }
     function ghApplyTo(doc, cur){
@@ -823,6 +832,7 @@ const SYNC = (() => {
       if ("rateDate" in s) st.rateDate = s.rateDate || "";
       if (Array.isArray(s.customExp)) st.customExp = s.customExp.map(String);
       if (Array.isArray(s.customInc)) st.customInc = s.customInc.map(String);
+      if (s.balance && +s.balance.at > 0) st.balance = { amount: +s.balance.amount || 0, at: +s.balance.at };
       const ms = {};
       vals("tx").sort((a, b) => a.t - b.t).forEach(o => { const ym = ymOf(new Date(+o.t)); (ms[ym] = ms[ym] || []).push({ id: o.id, t: +o.t, title: o.title || "", cat: o.cat || "", amount: +o.amount || 0, orig: +o.orig || 0, cur: o.cur || "UZS", income: !!o.income, src: o.src || "" }); });
       return { st, ms };

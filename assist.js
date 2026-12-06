@@ -37,12 +37,17 @@
      a «minimal» level, Gemini 2.5 a budget of 0; a model that takes neither is asked as is). What worked is remembered per model. */
   async function gFetch(model, body, key, signal){
     const mk = "orbit.gthink." + model; let mode = +(localStorage.getItem(mk) || 0);
-    for (; mode < 3; mode++){
+    for (; mode < 4; mode++){
       const b = JSON.parse(JSON.stringify(body)); b.generationConfig = b.generationConfig || {};
       if (mode === 0) b.generationConfig.thinkingConfig = { thinkingLevel: "minimal" };
       if (mode === 1) b.generationConfig.thinkingConfig = { thinkingBudget: 0 };
-      const r = await fetch("https://generativelanguage.googleapis.com/v1beta/models/" + model + ":generateContent", { method: "POST", headers: { "Content-Type": "application/json", "x-goog-api-key": key }, body: JSON.stringify(b), signal });
-      if (r.status === 400 && mode < 2){ const t = await r.clone().text(); if (!/API_KEY|API key|PERMISSION|location/i.test(t)) { try { localStorage.setItem(mk, String(mode + 1)); } catch (e) {} continue; } }
+      if (mode === 2) b.generationConfig.thinkingConfig = { thinkingLevel: "low" };
+      /* a busy model is left after 30 s and the next one is asked */
+      const ac = new AbortController(), tm = setTimeout(() => ac.abort(), 30000); if (signal) signal.addEventListener("abort", () => ac.abort());
+      let r; try { r = await fetch("https://generativelanguage.googleapis.com/v1beta/models/" + model + ":generateContent", { method: "POST", headers: { "Content-Type": "application/json", "x-goog-api-key": key }, body: JSON.stringify(b), signal: ac.signal }); }
+      catch (e) { clearTimeout(tm); if (signal && signal.aborted) throw e; return { ok: false, status: 504, text: async () => "", clone(){ return this; } }; }
+      clearTimeout(tm);
+      if (r.status === 400 && mode < 3){ const t = await r.clone().text(); if (!/API_KEY|API key|PERMISSION|location/i.test(t)) { try { localStorage.setItem(mk, String(mode + 1)); } catch (e) {} continue; } }
       return r;
     }
   }
@@ -330,7 +335,7 @@
         try { localStorage.setItem("orbit.aiHint", "1"); } catch (e) {}
       }
       lift(); addEventListener("resize", lift);
-      new MutationObserver(() => { if (!lift.q){ lift.q = true; requestAnimationFrame(() => { lift.q = false; lift(); }); } }).observe(document.body, { childList: true, subtree: true });
+      new MutationObserver(() => { if (!lift.q){ lift.q = true; const go = () => { if (lift.q) { lift.q = false; lift(); } }; requestAnimationFrame(go); setTimeout(go, 150); } }).observe(document.body, { childList: true, subtree: true });
     }
     gestures();
     const back = window.orbitBack;

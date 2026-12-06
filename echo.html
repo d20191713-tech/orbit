@@ -15,11 +15,27 @@
 .busy{display:flex;align-items:center;gap:12px}
 .spin{width:22px;height:22px;border-radius:50%;border:3px solid var(--surface2);border-top-color:var(--accent);animation:sp 0.9s linear infinite;flex:none}
 @keyframes sp{to{transform:rotate(360deg)}}
+.vt{margin-bottom:2px}
+.scar{display:flex;align-items:flex-start;gap:10px;overflow-x:auto;scroll-snap-type:x mandatory;padding:2px 2px 6px;margin:0 -2px;scrollbar-width:none}
+.scar::-webkit-scrollbar{display:none}
+.sty{flex:none;width:156px;height:92px;overflow:hidden;align-self:flex-start;justify-content:flex-start;scroll-snap-align:start;text-align:left;background:var(--surface);border:1px solid var(--line);border-radius:16px;padding:11px 12px;color:var(--fg);display:flex;flex-direction:column;gap:3px;position:relative}
+.sty b{font-size:14px}.sty span{font-size:12px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.sty small{font-size:11px;color:var(--faint);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sty i{position:absolute;right:10px;top:10px;font-style:normal;font-size:10.5px;color:var(--accent);font-weight:700}
+.sty.on{border-color:var(--accent);background:color-mix(in srgb,var(--accent) 14%,var(--surface));box-shadow:0 0 0 1px var(--accent) inset}
+.sty.add{align-items:center;justify-content:center;border-style:dashed;color:var(--accent)}
+.tune .sl{margin-bottom:10px}.tune .sl input{width:100%;accent-color:var(--accent)}
+.acc{color:var(--accent)}.ct{font-family:var(--f-display);font-size:17px}
+.smic{width:52px;height:52px;border-radius:50%;display:grid;place-items:center;color:#fff;background:linear-gradient(135deg,var(--accent),var(--accent2));border:0;flex:none}
+.smic svg{width:22px;height:22px}.smic.on{background:var(--bad);animation:smp 1.1s ease-in-out infinite}
+@keyframes smp{50%{box-shadow:0 0 0 10px color-mix(in srgb,var(--bad) 22%,transparent)}}
+.smark{white-space:pre-wrap;background:var(--surface2);border-radius:12px;padding:12px;margin-top:10px;font-size:15px;line-height:1.55}
+.smark del{color:var(--faint);text-decoration-thickness:2px}
+.chip.acc{border-color:var(--accent);color:var(--accent)}
 .trans{white-space:pre-line;color:var(--fg);font-size:15px;line-height:1.5;max-height:40vh;overflow:auto;background:var(--surface2);border-radius:12px;padding:12px}
 </style></head><body><div class="app" id="app"></div>
 <script>
 /* EchoNote: speak — Gemini writes it down, sums it up in a few points and pulls out the tasks (they go to Today or Remind in one tap). */
-let data = store.load("echo", { notes: [] }), rec = null, pending = null, busy = false, q = "";
+let data = store.load("echo", { notes: [], styles: [] }), rec = null, pending = null, busy = false, q = "";
 const save = () => store.save("echo", data);
 const app = $("app");
 const head = header({ title: "EchoNote", app: "echo", actions: [{ icon: "edit", label: "Написать текстом", on: () => textNote() }] });
@@ -27,8 +43,10 @@ const PROMPT = "Ты — помощник для голосовых замето
 
 function render(){
   app.innerHTML = ""; app.append(head);
-  head.setSub(data.notes.length + " " + plural(data.notes.length, "заметка", "заметки", "заметок"));
   const page = h("div", { class: "stack" }); app.append(page);
+  page.append(h("div", { class: "vt" }, toggle(null, null, ["Очистка речи", "Заметки"], studio.view === "notes" ? 1 : 0, i => { studio.view = i ? "notes" : "studio"; saveStudio(); render(); })));
+  if (studio.view !== "notes") { head.setSub("говоришь как есть — получаешь как надо"); renderStudio(page); return; }
+  head.setSub(data.notes.length + " " + plural(data.notes.length, "заметка", "заметки", "заметок"));
   /* the recorder */
   const card = h("div", { class: "card rec" }); page.append(card);
   if (busy) card.append(h("div", { class: "busy" }, h("span", { class: "spin" }), h("div", {}, h("b", { text: "Gemini расшифровывает…" }), h("div", { class: "small muted", text: "Обычно 5–20 секунд." }))));
@@ -140,7 +158,188 @@ function editNote(n){
   let ti, tx;
   sheet("Изменить", body => { ti = field(body, "Заголовок", n.title); tx = area(body, "Текст", n.text, "", 10); }, () => { n.title = ti.value.trim() || n.title; n.text = tx.value.trim(); save(); render(); return null; });
 }
-window.pageBack = () => { if (rec) { stopRec(); return true; } return false; };
-addEventListener("pagehide", () => { if (rec) stopRec(); });
+/* ───────── speech cleaning studio: say it as it comes — get it as it should be ───────── */
+const SPEECH = (() => {
+  const TONE = ["очень официально", "деловой", "нейтральный", "тёплый", "по-дружески, разговорно"], LEN = ["очень кратко — только суть, 1–2 предложения", "короче исходного", "примерно как сказано", "чуть подробнее, со связками", "развёрнуто"], FORM = ["сплошной текст абзацами", "абзацы, при необходимости с подзаголовками", "по пунктам — короткий список"];
+  const TONE_S = ["официально", "деловой", "нейтрально", "тепло", "по-дружески"], LEN_S = ["суть", "короче", "как есть", "подробнее", "развёрнуто"], FORM_S = ["текст", "абзацы", "пункты"];
+  const BUILTIN = [
+    { id: "clean", name: "Просто чисто", hint: "без паразитов, слова твои", tone: 2, length: 2, form: 0, instruction: "Только убери слова-паразиты, повторы и оговорки, расставь знаки препинания и абзацы. Формулировки, порядок мыслей и манеру оставь как у человека." },
+    { id: "message", name: "Сообщение", hint: "в мессенджер, коротко", tone: 3, length: 1, form: 0, instruction: "Сообщение в мессенджер (Telegram, WhatsApp): коротко, по-человечески, без канцелярита, можно без приветствия, если его не было." },
+    { id: "letter", name: "Письмо", hint: "обращение, суть, подпись", tone: 1, length: 2, form: 1, instruction: "Письмо: вежливое обращение, суть по абзацам, вежливое завершение. Если адресат назван — обратись к нему." },
+    { id: "business", name: "Деловой", hint: "чётко и официально", tone: 0, length: 1, form: 1, instruction: "Деловой текст: чётко, без эмоций и лишних слов, факты и решения на первом месте." },
+    { id: "post", name: "Пост", hint: "для соцсетей", tone: 3, length: 2, form: 1, instruction: "Пост для Telegram или Instagram: цепляющая первая строка, короткие абзацы, 1–3 уместных эмодзи." },
+    { id: "points", name: "По пунктам", hint: "главное списком", tone: 2, length: 1, form: 2, instruction: "Главные мысли и договорённости — короткими пунктами по порядку." },
+    { id: "diary", name: "Для дневника", hint: "от первого лица, о дне", tone: 3, length: 3, form: 0, instruction: "Запись в личный дневник: от первого лица, живо и честно, как рассказ о своём дне и мыслях. Чувства человека сохрани." },
+    { id: "speech", name: "Выступление", hint: "чтобы произнести", tone: 2, length: 3, form: 1, instruction: "Текст выступления, который удобно произнести вслух: ясные фразы, логичные переходы, сильное начало и итог в конце." }
+  ].map(x => Object.assign(x, { builtin: true }));
+  const all = own => BUILTIN.concat((own || []).filter(s => s && s.name).sort((a, b) => (a.created || 0) - (b.created || 0)));
+  const find = (own, id) => all(own).find(s => s.id === id) || BUILTIN[0];
+  function prompt(audio, text, st, tone, len, form, own){
+    return "Ты — редактор устной речи. " + (audio ? "В аудио человек говорит вслух." : "Ниже то, что человек сказал вслух (или набрал так, как говорит).") +
+      " В такой речи бывают слова-паразиты (ну, это, короче, как бы, типа, вот, значит, эээ, ммм, в общем, слушай, так сказать, по сути, собственно, да?), повторы, оговорки, обрывы мыслей и ошибки распознавания.\n" +
+      "1. Убери паразиты, повторы и оговорки, исправь явные ошибки распознавания, грамматику и пунктуацию.\n" +
+      "2. Сохрани смысл и все факты: имена, числа, даты, суммы. Ничего не выдумывай и не добавляй от себя — в том числе валюту, единицы и детали, которых не было в речи.\n" +
+      "3. Выстрой правильную, грамотно поставленную речь и оформи её так:\nСтиль «" + st.name + "»: " + st.instruction + "\nТон: " + TONE[tone] + ". Длина: " + LEN[len] + ". Форма: " + FORM[form] + ".\n" +
+      (own && own.trim() ? "Особые пожелания человека (важнее всего остального): " + own.trim() + "\n" : "") +
+      "4. Пиши на языке исходной речи, если в стиле не сказано иначе. Без markdown-разметки (** и #); пункты списка — строками, начинающимися с «- ».\n" +
+      'Ответ — только JSON: {' + (audio ? '"raw":"дословно, что сказано, со всеми паразитами",' : "") + '"text":"готовый текст (абзацы через \\n)","removed":["слова и обрывки, которые ты убрал, как они звучали"]}' +
+      (audio ? "" : '\n\nЧТО СКАЗАНО:\n"""\n' + text.trim() + '\n"""');
+  }
+  const tidy = s => String(s || "").replace(/\*\*/g, "").replace(/^#{1,6}\s+/gm, "").trim();
+  function marked(raw, removed){
+    const hit = new Array(raw.length).fill(false);
+    (removed || []).filter(w => w && w.trim()).sort((a, b) => b.length - a.length).forEach(w => {
+      const rx = new RegExp("(^|[^\\p{L}\\p{N}])(" + w.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + ")(?=$|[^\\p{L}\\p{N}])", "giu"); let m;
+      while ((m = rx.exec(raw))) { const st = m.index + m[1].length; for (let i = st; i < st + m[2].length; i++) hit[i] = true; if (rx.lastIndex === m.index) rx.lastIndex++; }
+    });
+    const out = []; let s = 0;
+    for (let i = 1; i <= raw.length; i++) if (i === raw.length || hit[i] !== hit[s]) { out.push([raw.slice(s, i), hit[s]]); s = i; }
+    return out;
+  }
+  const titleOf = t => { let x = String(t || "").trim().replace(/\s+/g, " ").replace(/^[-•]\s*/, ""); const d = x.search(/[.!?\n]/); if (d > 10 && d < 70) x = x.slice(0, d); return x.length > 60 ? x.slice(0, 57).trim() + "…" : x; };
+  return { BUILTIN, all, find, prompt, tidy, marked, titleOf, TONE_S, LEN_S, FORM_S };
+})();
+const STUDIO_KEY = "orbit.echoStudio";
+let studio = Object.assign({ view: "studio", styleId: "clean", tone: 2, length: 2, form: 0, own: "", raw: "", out: "", removed: [], marked: false, status: "" }, (() => { try { return JSON.parse(localStorage.getItem(STUDIO_KEY) || "{}"); } catch (e) { return {}; } })());
+const saveStudio = () => { try { localStorage.setItem(STUDIO_KEY, JSON.stringify(studio)); } catch (e) {} };
+let sRec = null, sBusy = false;
+const curStyle = () => SPEECH.find(data.styles, studio.styleId);
+
+function renderStudio(page){
+  /* the carousel of styles */
+  const car = h("div", { class: "scar noswipe" });
+  SPEECH.all(data.styles).forEach(st => car.append(h("button", { class: "sty" + (st.id === studio.styleId ? " on" : ""), type: "button", onclick: () => pickStyle(st) },
+    h("b", { text: st.name }), !st.builtin ? h("i", { text: "моё" }) : null, h("span", { text: st.hint || st.instruction }), h("small", { text: SPEECH.TONE_S[st.tone] + " · " + SPEECH.LEN_S[st.length] + " · " + SPEECH.FORM_S[st.form] }))));
+  car.append(h("button", { class: "sty add", type: "button", onclick: () => { const o = $("sown"); if (o) { o.focus(); o.scrollIntoView({ block: "center", behavior: "smooth" }); } toast("Опиши, как писать, подвинь ползунки — и «Сохранить как мой стиль»"); } }, icon("plus"), h("b", { text: "Свой стиль" })));
+  page.append(car);
+  requestAnimationFrame(() => { const on = car.querySelector(".sty.on"); if (on) car.scrollLeft = Math.max(0, on.offsetLeft - 16); });
+  /* tuning */
+  const tune = h("div", { class: "card tune" });
+  const slider = (label, key, max, from, to, words) => {
+    const val = h("b", { class: "acc", text: words[studio[key]] });
+    const r = h("input", { type: "range", min: 0, max, step: 1, value: studio[key], class: "noswipe", oninput: e => { studio[key] = +e.target.value; val.textContent = words[studio[key]]; saveStudio(); updStyleBtns(); } });
+    return h("div", { class: "sl" }, h("div", { class: "between" }, h("span", { text: label }), val), r, h("div", { class: "between tiny muted" }, h("span", { text: from }), h("span", { text: to })));
+  };
+  tune.append(slider("Тон", "tone", 4, "официально", "по-дружески", SPEECH.TONE_S), slider("Длина", "length", 4, "только суть", "развёрнуто", SPEECH.LEN_S), slider("Форма", "form", 2, "текст", "пункты", SPEECH.FORM_S));
+  const own = h("textarea", { class: "field", id: "sown", rows: 2, placeholder: "Свой стиль своими словами: «пиши как я пишу клиентам — на «вы», коротко, без смайлов»", oninput: e => { studio.own = e.target.value; saveStudio(); updStyleBtns(); } }); own.value = studio.own || "";
+  tune.append(h("label", { text: "Свой стиль" }), own);
+  const saveB = h("button", { class: "btn sm ghost", type: "button", id: "ssave", onclick: saveStyle }), delB = h("button", { class: "btn sm ghost", type: "button", id: "sdel", onclick: delStyle }, icon("trash"), "Удалить стиль");
+  tune.append(h("div", { class: "row wrap", style: "gap:8px;margin-top:8px" }, saveB, delB));
+  page.append(tune); updStyleBtns();
+  /* as said */
+  const raw = h("div", { class: "card" });
+  const micB = h("button", { class: "smic" + (sRec ? " on" : ""), id: "smic", type: "button", "aria-label": sRec ? "Закончить" : "Говорить", onclick: () => sRec ? stopStudioRec() : startStudioRec() }, icon(sRec ? "stop" : "mic"));
+  raw.append(h("div", { class: "between", style: "align-items:center" }, h("div", {}, h("b", { class: "ct", text: "Как сказал" }), h("div", { class: "tiny muted", id: "scount", text: sRec ? "слушаю… нажми ещё раз, когда закончишь" : words(studio.raw) })), micB));
+  if (studio.marked && studio.raw && studio.removed.length) {
+    const m = h("div", { class: "smark", title: "Нажми, чтобы поправить", onclick: () => { studio.marked = false; saveStudio(); render(); } });
+    SPEECH.marked(studio.raw, studio.removed).forEach(([t, cut]) => m.append(cut ? h("del", { text: t }) : document.createTextNode(t)));
+    raw.append(m);
+  } else {
+    const ta = h("textarea", { class: "field", rows: 5, placeholder: "ну короче это, надо как бы завтра встречу перенести на, эээ, на пятницу…", oninput: e => { studio.raw = e.target.value; studio.marked = false; saveStudio(); const c = $("scount"); if (c) c.textContent = words(studio.raw); } });
+    ta.value = studio.raw || ""; raw.append(ta);
+  }
+  raw.append(h("button", { class: "btn primary", type: "button", style: "width:100%;margin-top:10px", disabled: sBusy, onclick: studioClean }, icon("edit"), sBusy ? "Gemini оформляет…" : "Очистить и оформить"));
+  if (!geminiKey()) raw.append(h("button", { class: "btn sm ghost", style: "margin-top:8px", onclick: () => keyForm(render) }, icon("lock"), "Нужен ключ Gemini — добавить"));
+  page.append(raw);
+  /* as it should be */
+  const out = h("div", { class: "card" });
+  out.append(h("div", { class: "between", style: "align-items:center" }, h("div", {}, h("b", { class: "ct", text: "Как надо" }), h("div", { class: "tiny acc", text: curStyle().name })),
+    h("button", { class: "btn sm ghost", type: "button", onclick: copyOut }, icon("copy"), "Копировать")));
+  const ot = h("textarea", { class: "field", rows: 6, id: "sout", placeholder: "Здесь будет чистый текст — его можно поправить", oninput: e => { studio.out = e.target.value; saveStudio(); } }); ot.value = studio.out || "";
+  out.append(ot);
+  if (studio.status) out.append(h("p", { class: "small " + (/^Не получилось/.test(studio.status) ? "bad" : "good"), style: "margin:8px 0 0", text: studio.status }));
+  /* send it on */
+  out.append(h("label", { text: "Отправить" }));
+  const sends = h("div", { class: "row wrap", style: "gap:6px" });
+  [["diary", "В дневник", "diary"], ["today", "В Today", "today"], ["note", "В заметки", "notes"], ["remind", "Напоминание", "bell"], ["event", "В календарь", "calendar"], ["echo", "В EchoNote", "echo"], ["share", "Поделиться", "share"]]
+    .forEach(([k, t, ic]) => sends.append(h("button", { class: "chip" + (k === "diary" ? " acc" : ""), type: "button", onclick: () => sendOut(k) }, icon(ic), t)));
+  out.append(sends);
+  page.append(out);
+}
+const words = s => { const n = (String(s || "").match(/[\p{L}\p{N}]+/gu) || []).length; return n ? n + " " + plural(n, "слово", "слова", "слов") : "скажи в микрофон или вставь текст как есть"; };
+function pickStyle(st){ studio.styleId = st.id; studio.tone = st.tone; studio.length = st.length; studio.form = st.form; studio.own = st.builtin ? "" : st.instruction; saveStudio(); render(); }
+function updStyleBtns(){
+  const st = curStyle(), s = $("ssave"), d = $("sdel"); if (!s) return;
+  s.innerHTML = ""; s.append(icon("check"), st.builtin ? "Сохранить как мой стиль" : "Обновить «" + st.name + "»");
+  if (d) d.hidden = st.builtin;
+}
+function saveStyle(){
+  const cur = curStyle(), own = (studio.own || "").trim();
+  if (!cur.builtin){ Object.assign(cur, { instruction: own || cur.instruction, tone: studio.tone, length: studio.length, form: studio.form }); cur.hint = own ? own.slice(0, 40) : cur.hint; save(); toast("Стиль «" + cur.name + "» обновлён"); render(); return; }
+  let name;
+  sheet("Мой стиль", body => {
+    body.append(h("p", { class: "muted small", style: "margin:0 0 6px", text: "Сохранятся ползунки и твои слова «как писать». Стиль появится в карусели — на телефоне и на компьютере." }));
+    name = field(body, "Название", "", "например «Клиентам»");
+    if (!own) body.append(h("p", { class: "hint", text: "Поле «свой стиль» пустое — запомнятся только ползунки и основа «" + cur.name + "»." }));
+  }, () => {
+    const n = name.value.trim(); if (!n) return "Назови стиль.";
+    if (SPEECH.all(data.styles).some(x => x.name.toLowerCase() === n.toLowerCase())) return "Стиль с таким названием уже есть.";
+    const st = { id: "u" + uid(), name: n, instruction: own || cur.instruction, hint: (own || cur.hint || "").slice(0, 40), tone: studio.tone, length: studio.length, form: studio.form, created: Date.now() };
+    (data.styles = data.styles || []).push(st); save(); studio.styleId = st.id; saveStudio(); toast("Стиль «" + n + "» сохранён"); render(); return null;
+  }, { focus: true, saveText: "Сохранить" });
+}
+function delStyle(){
+  const st = curStyle(); if (st.builtin) return;
+  const i = data.styles.indexOf(st); data.styles.splice(i, 1); save(); studio.styleId = "clean"; saveStudio(); render();
+  toast("Стиль «" + st.name + "» удалён", () => { data.styles.splice(i, 0, st); save(); studio.styleId = st.id; saveStudio(); render(); });
+}
+async function runClean(parts, audio){
+  const st = curStyle();
+  sBusy = true; studio.status = ""; render();
+  try {
+    const r = await gemini([{ text: SPEECH.prompt(audio, studio.raw || "", st, studio.tone, studio.length, studio.form, studio.own) }].concat(parts), { json: true, temperature: 0.3 });
+    const text = SPEECH.tidy(r && (r.text || r.answer) || "");
+    if (!text) throw new Error(audio ? "Ничего не услышал — попробуй ещё раз" : "Gemini вернул пустой текст");
+    if (audio && r.raw) studio.raw = String(r.raw).trim();
+    studio.out = text; studio.removed = Array.isArray(r.removed) ? r.removed.map(String) : []; studio.marked = !!studio.removed.length;
+    const a = (studio.raw.match(/[\p{L}\p{N}]+/gu) || []).length, b = (text.match(/[\p{L}\p{N}]+/gu) || []).length;
+    studio.status = "Готово · «" + st.name + "»" + (studio.removed.length ? " · убрано: " + studio.removed.slice(0, 5).join(", ") : "") + (a ? " · было " + a + " слов, стало " + b : "");
+  } catch (e) { studio.status = "Не получилось: " + (e.message || e); }
+  sBusy = false; saveStudio(); render();
+}
+function studioClean(){
+  if (!(studio.raw || "").trim()) { toast("Сначала скажи в микрофон или вставь текст"); return; }
+  if (!geminiKey()) { keyForm(render); return; }
+  runClean([], false);
+}
+async function startStudioRec(){
+  if (!navigator.mediaDevices || !window.MediaRecorder) { toast("Этот браузер не умеет записывать звук — вставь текст"); return; }
+  if (!geminiKey()) { keyForm(render); return; }
+  let stream; try { stream = await navigator.mediaDevices.getUserMedia({ audio: true }); } catch (e) { toast("Разреши Orbit доступ к микрофону"); return; }
+  const type = ["audio/webm;codecs=opus", "audio/webm", "audio/mp4", "audio/aac", "audio/ogg"].find(t => MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported(t)) || "";
+  const mr = new MediaRecorder(stream, type ? { mimeType: type } : undefined), chunks = [];
+  mr.ondataavailable = e => { if (e.data && e.data.size) chunks.push(e.data); };
+  sRec = { mr, stream, started: Date.now() };
+  mr.onstop = async () => {
+    const dur = (Date.now() - sRec.started) / 1000; stream.getTracks().forEach(t => t.stop()); sRec = null; keepAwake(false);
+    const blob = new Blob(chunks, { type: mr.mimeType || type || "audio/webm" });
+    if (dur < 1 || blob.size < 1000) { toast("Слишком коротко"); render(); return; }
+    const b64 = await blobToB64(blob);
+    runClean([{ inline_data: { mime_type: (blob.type || "audio/webm").split(";")[0], data: b64 } }], true);
+  };
+  mr.start(1000); keepAwake(true); studio.marked = false; render();
+}
+function stopStudioRec(){ if (sRec && sRec.mr.state !== "inactive") sRec.mr.stop(); }
+async function copyOut(){ const t = (studio.out || "").trim(); if (!t) { toast("Пока нечего копировать"); return; } try { await navigator.clipboard.writeText(t); toast("Скопировано"); } catch (e) { toast("Не получилось скопировать — выдели текст и скопируй"); } }
+function sendOut(kind){
+  const text = (studio.out || "").trim() || (studio.raw || "").trim();
+  if (!text) { toast("Сначала получи текст — скажи или вставь его"); return; }
+  const title = SPEECH.titleOf(text);
+  if (kind === "share") { if (navigator.share) navigator.share({ text }).catch(() => {}); else copyOut(); return; }
+  if (kind === "echo") { const n = { id: uid(), created: Date.now(), title, text, summary: [], tasks: [], tags: [curStyle().name.toLowerCase()] }; data.notes.push(n); save(); toast("Сохранено в заметки EchoNote", () => { data.notes = data.notes.filter(x => x !== n); save(); }); return; }
+  if (kind === "diary") {
+    const d = store.load("diary", { mode: "none", entries: [] }), e = { id: uid(), day: todayKey(), title, text, mood: 0, tags: ["echonote"], created: Date.now(), updated: Date.now() };
+    if (d.mode === "pass") { let box; try { box = JSON.parse(localStorage.getItem("orbit.inbox.diary") || "[]"); } catch (x) { box = []; } box.push(e); localStorage.setItem("orbit.inbox.diary", JSON.stringify(box)); toast("Отправлено в дневник — запись появится, когда откроешь его с паролем"); return; }
+    d.entries = d.entries || []; d.entries.push(e); store.save("diary", d); toast("Записано в дневник — новая запись за сегодня", () => { const x = store.load("diary", { mode: "none", entries: [] }); x.entries = (x.entries || []).filter(y => y.id !== e.id); store.save("diary", x); }); return;
+  }
+  if (kind === "today") { const t = addTodayTask(title, { from: "EchoNote", note: text.length > title.length + 2 ? text : "" }); toast("В Today: " + title, () => { const x = store.load("today", { tasks: [] }); x.tasks = x.tasks.filter(y => y.id !== t.id); store.save("today", x); }); return; }
+  if (kind === "note") { const nd = store.load("notes", { notes: [] }), n = { id: uid(), title: "", text, color: "", pinned: false, created: Date.now(), updated: Date.now() }; nd.notes.push(n); store.save("notes", nd); toast("В заметки: " + title); return; }
+  const w = parseWhen(text.length <= 140 ? text : title);
+  if (kind === "remind") { let at = w.date && w.time ? w.date : null; if (!at) { at = new Date(); at.setHours(at.getHours() + 1, 0, 0, 0); } addReminder(w.rest || title, at, w.repeat); toast("Напомню " + whenWord(at) + " в " + timeStr(at)); return; }
+  if (kind === "event") { const c = store.load("calendar", { events: [] }), s = w.date || new Date(); c.events.push({ id: uid(), title: w.rest || title, start: s.getTime(), end: w.time ? s.getTime() + 36e5 : null, allDay: !w.time, color: "#8C6EFF", repeat: w.repeat, alarm: w.time ? 15 : null, note: text, created: Date.now() }); store.save("calendar", c); syncAlarms(); toast("В календарь: " + whenWord(s) + (w.time ? " в " + timeStr(s) : "")); }
+}
+
+window.pageBack = () => { if (rec) { stopRec(); return true; } if (sRec) { stopStudioRec(); return true; } return false; };
+addEventListener("pagehide", () => { if (rec) stopRec(); if (sRec) stopStudioRec(); });
 render();
 </script></body></html>
