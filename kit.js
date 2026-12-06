@@ -161,13 +161,67 @@ const store = {
   save(name, data){ try { localStorage.setItem("orbit." + name, JSON.stringify(data)); return true; } catch (e) { toast("Память телефона для Orbit заполнена — сохрани резервную копию и удали лишнее."); return false; } },
   raw(name){ try { return JSON.parse(localStorage.getItem(name) || "null"); } catch (e) { return null; } }
 };
-const settings = store.load("settings", { theme: "dark", name: "" });
-function applyTheme(){
-  const t = settings.theme === "auto" ? (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light") : settings.theme;
-  document.documentElement.setAttribute("data-theme", t);
-  const meta = document.querySelector('meta[name="theme-color"]'); if (meta) meta.content = t === "dark" ? "#0B0E1E" : "#F3F2F9";
+const settings = store.load("settings", { theme: "neon", name: "" });
+/* The nine styles of Orbit on the PC; the chosen one is synchronized between the PC and phones. */
+const THEMES = [
+  { id: "neon",     name: "Неон-ночь", bg: "#0B0F22", c: ["#121731", "#7C5CFF", "#22D3EE", "#E7EAF6"] },
+  { id: "graphite", name: "Графит",    bg: "#16181D", c: ["#1D2027", "#6EA8FE", "#8C9CFF", "#E9EBEF"] },
+  { id: "paper",    name: "Бумага",    bg: "#E9E7E1", c: ["#F6F5F1", "#355F96", "#4F82BE", "#22201C"], light: true },
+  { id: "black",    name: "Кинозал",   bg: "#050505", c: ["#111111", "#F3F3F3", "#BDBDBD", "#F3F3F3"] },
+  { id: "glass",    name: "Стекло",    bg: "#1D2B4F", c: ["#33426A", "#8AB4FF", "#C7A6FF", "#FFFFFF"] },
+  { id: "crt",      name: "Терминал",  bg: "#120C02", c: ["#1C1405", "#FFBE4D", "#FF8A1F", "#FFBE4D"] },
+  { id: "brutal",   name: "Брутал",    bg: "#FFF6D6", c: ["#FFFFFF", "#111111", "#FF4D2E", "#111111"], light: true },
+  { id: "aurora",   name: "Аврора",    bg: "#E9E3F3", c: ["#F8F6FC", "#7A4FE0", "#C2508A", "#1F1830"], light: true },
+  { id: "cyber",    name: "Кибер",     bg: "#0A0A12", c: ["#131322", "#F3E600", "#00E5FF", "#F2F2F2"] }
+];
+function themeId(t){
+  t = t || settings.theme;
+  if (t === "auto") return matchMedia("(prefers-color-scheme: dark)").matches ? "neon" : "aurora";
+  if (t === "dark") return "neon";
+  if (t === "light") return "aurora";
+  return THEMES.some(x => x.id === t) ? t : "neon";
+}
+function applyTheme(t){
+  const id = themeId(t), th = THEMES.find(x => x.id === id);
+  document.documentElement.setAttribute("data-theme", id);
+  const meta = document.querySelector('meta[name="theme-color"]'); if (meta) meta.content = th.bg;
+}
+/* Choose a style: remember it, show it at once and send it to the other devices. */
+function setTheme(id){
+  const at = Date.now();
+  settings.theme = id; settings.themeAt = at;
+  settings.prefs = (settings.prefs || []).filter(p => p && p.id !== "theme").concat([{ id: "theme", value: id, at }]);
+  store.save("settings", settings); applyTheme();
 }
 applyTheme();
+if (matchMedia) try { matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => { if (settings.theme === "auto") applyTheme(); }); } catch (e) {}
+/* The style carousel: a live miniature of each style; a tap switches Orbit to it at once (on every page and device). */
+function themeCarousel(){
+  const R = { neon: 9, graphite: 8, paper: 8, black: 5, glass: 11, crt: 0, brutal: 0, aurora: 11, cyber: 2 };
+  const row = h("div", { class: "tcar noswipe", role: "radiogroup", "aria-label": "Стиль" });
+  const mini = th => {
+    const [sf, ac, ac2, fg] = th.c, r = R[th.id] + "px", hard = th.id === "brutal";
+    const line = (w, o) => h("i", { style: "width:" + w + "%;background:" + fg + ";opacity:" + o });
+    return h("div", { class: "tmini", style: "background:" + th.bg + (th.id === "glass" ? ";background-image:radial-gradient(70% 50% at 0 0,rgba(108,123,255,.6),transparent 70%),radial-gradient(70% 50% at 100% 100%,rgba(255,143,208,.5),transparent 70%)" : th.id === "neon" ? ";background-image:radial-gradient(70% 45% at 0 0,rgba(124,92,255,.35),transparent 70%)" : "") },
+      h("div", { class: "tm-card", style: "background:" + sf + ";border-radius:" + r + (hard ? ";border:2px solid #111;box-shadow:3px 3px 0 #111" : th.id === "glass" ? ";background:rgba(255,255,255,.18)" : "") },
+        line(70, .9), line(45, .45),
+        h("div", { class: "tm-row" }, h("b", { style: "background:" + ac + ";border-radius:" + r }), h("b", { style: "background:" + ac2 + ";border-radius:" + r + ";opacity:.85" }))),
+      h("div", { class: "tm-dots" }, ...[ac, ac2, fg].map(c => h("span", { style: "background:" + c }))));
+  };
+  const cur = () => settings.theme === "auto" ? "auto" : themeId();
+  const items = THEMES.map(th => ({ id: th.id, name: th.name, el: mini(th) }));
+  const half = h("div", { class: "tmini tm-auto" }, mini(THEMES.find(t => t.id === "neon")), mini(THEMES.find(t => t.id === "aurora")));
+  items.push({ id: "auto", name: "Как в телефоне", el: half });
+  const btns = items.map(it => {
+    const b = h("button", { type: "button", class: "titem", role: "radio", "data-id": it.id, onclick: () => { setTheme(it.id); mark(); b.scrollIntoView({ behavior: "smooth", inline: "center", block: "nearest" }); } },
+      it.el, h("span", { class: "tname", text: it.name }), h("span", { class: "tcheck", "aria-hidden": "true" }, icon("check")));
+    return b;
+  });
+  function mark(){ const c = cur(); btns.forEach(b => { const on = b.dataset.id === c; b.classList.toggle("on", on); b.setAttribute("aria-checked", String(on)); }); }
+  btns.forEach(b => row.append(b)); mark();
+  requestAnimationFrame(() => { const on = row.querySelector(".titem.on"); if (on) row.scrollLeft = on.offsetLeft - (row.clientWidth - on.offsetWidth) / 2; });
+  return row;
+}
 
 /* ───────── icons (24×24 line icons) ───────── */
 const ICONS = {
@@ -265,20 +319,58 @@ function toast(text, undo, undoText){
   clearTimeout(toastTimer); toastTimer = setTimeout(() => t.remove(), undo ? 6000 : 3200);
 }
 const openSheets = [];
+/* a bottom sheet goes away like on any phone: swiped down (from its top bar, or anywhere once its content is scrolled to
+   the top), the × in its corner, a tap on the dimmed page, Android «Назад» or Esc */
+function sheetGestures(scrim, box, close){
+  let y0 = 0, x0 = 0, t0 = 0, dy = 0, mode = "", lastY = 0, lastT = 0, speed = 0;
+  const reset = () => { box.style.transition = "transform .22s cubic-bezier(.2,.8,.2,1)"; box.style.transform = ""; scrim.style.background = ""; };
+  box.addEventListener("touchstart", e => {
+    if (e.touches.length !== 1) { mode = ""; return; }
+    const t = e.touches[0], el = e.target, head = el.closest && el.closest(".shead");
+    if (!head && (box.scrollTop > 0 || (el.closest && el.closest("input[type=range],.noswipe")))) { mode = ""; return; }
+    y0 = lastY = t.clientY; x0 = t.clientX; t0 = lastT = Date.now(); dy = 0; speed = 0; mode = "wait"; box.style.transition = "none";
+  }, { passive: true });
+  box.addEventListener("touchmove", e => {
+    if (!mode) return;
+    const t = e.touches[0], ddy = t.clientY - y0, ddx = t.clientX - x0;
+    if (mode === "wait"){
+      if (Math.abs(ddy) < 8 && Math.abs(ddx) < 8) return;
+      if (ddy <= 0 || Math.abs(ddx) > Math.abs(ddy)) { mode = ""; return; }   // scrolling up or sideways: not a dismiss
+      mode = "drag"; const a = document.activeElement; if (a && a.blur && box.contains(a)) a.blur();
+    }
+    e.preventDefault();
+    dy = Math.max(0, ddy); const now = Date.now(); speed = (t.clientY - lastY) / Math.max(1, now - lastT); lastY = t.clientY; lastT = now;
+    box.style.transform = "translateY(" + dy + "px)";
+    scrim.style.background = "rgba(6,8,18," + (0.55 * Math.max(0, 1 - dy / Math.max(240, box.offsetHeight))).toFixed(3) + ")";
+  }, { passive: false });
+  const end = () => {
+    if (mode !== "drag") { mode = ""; return; }
+    mode = "";
+    if (dy > Math.min(140, box.offsetHeight * 0.3) || speed > 0.6){
+      box.style.transition = "transform .2s ease-in"; box.style.transform = "translateY(" + (box.offsetHeight + 40) + "px)"; scrim.style.transition = "background .2s"; scrim.style.background = "rgba(6,8,18,0)";
+      setTimeout(close, 190);
+    } else reset();
+  };
+  box.addEventListener("touchend", end); box.addEventListener("touchcancel", end);
+}
 function sheet(title, build, onSave, opts){
   opts = opts || {};
   const err = h("div", { class: "err" });
   const body = h("div");
-  const close = () => { scrim.remove(); const i = openSheets.indexOf(close); if (i >= 0) openSheets.splice(i, 1); if (opts.onClose) opts.onClose(); };
+  let closed = false;
+  const close = () => { if (closed) return; closed = true; scrim.remove(); const i = openSheets.indexOf(close); if (i >= 0) openSheets.splice(i, 1); if (opts.onClose) opts.onClose(); };
   const acts = h("div", { class: "acts" });
   if (opts.onDelete) acts.append(h("button", { class: "btn danger", type: "button", text: opts.deleteText || "Удалить", onclick: () => { close(); opts.onDelete(); } }));
   if (onSave) acts.append(h("button", { class: "btn primary", type: "submit", text: opts.saveText || "Сохранить" }));
   else if (!opts.noClose) acts.append(h("button", { class: "btn ghost", type: "button", text: opts.closeText || "Закрыть", onclick: close }));
   const form = h("form", { onsubmit: e => { e.preventDefault(); if (!onSave) return close(); const p = onSave(); if (p){ err.textContent = p; return; } close(); } }, body, err, acts);
-  const box = h("div", { class: "sheet", role: "dialog", "aria-modal": "true", "aria-label": title }, h("div", { class: "grab" }), title ? h("h3", { text: title }) : null, form);
+  const shead = h("div", { class: "shead" }, h("div", { class: "grab" }), title ? h("h3", { text: title }) : null,
+    h("button", { class: "sx", type: "button", "aria-label": "Закрыть", onclick: close }, icon("close")));
+  const box = h("div", { class: "sheet", role: "dialog", "aria-modal": "true", "aria-label": title }, shead, form);
   const scrim = h("div", { class: "scrim", onclick: e => { if (e.target === scrim) close(); } }, box);
   build(body, close);
   document.body.append(scrim); openSheets.push(close);
+  sheetGestures(scrim, box, close);
   const first = body.querySelector("input:not([type=hidden]):not([type=checkbox]),textarea"); if (first && opts.focus) setTimeout(() => first.focus(), 60);
   return close;
 }
@@ -471,6 +563,128 @@ function addReminder(title, at, repeat){
   d.items.push(r); store.save("remind", d); syncAlarms(); return r;
 }
 
+/* ───────── the streak: days in a row with at least one Today task done ─────────
+   A flame next to the number. In the first days of a streak it lights up (a spark, then the flame); afterwards it simply burns,
+   and the number rolls on to the next one on every finished day. On round days (7, 14, 30, 100…) it blazes all day and the
+   first visit shows a celebration. Before today's first task it waits, dimmed: the streak still holds from yesterday. */
+const STREAK = (() => {
+  const JUB = [3, 7, 14, 21, 30, 50, 75, 100, 150, 200, 250, 300, 365, 500, 730, 1000];
+  const KEY = /^\d{4}-\d\d-\d\d$/;
+  let uidN = 0;
+  function days(){
+    const set = new Set();
+    (store.load("today", { tasks: [] }).tasks || []).forEach(t => {
+      (t.doneDays || []).forEach(k => { if (KEY.test(k)) set.add(k); });
+      if (typeof t.done === "string" && KEY.test(t.done)) set.add(t.done);
+      else if (t.done && t.doneAt) set.add(dayKey(new Date(t.doneAt)));
+    });
+    return set;
+  }
+  function calc(){
+    const set = days(), now = new Date(), tk = todayKey(), today = set.has(tk);
+    let n = 0, d = today ? now : addDays(now, -1);
+    while (set.has(dayKey(d)) && n < 5000){ n++; d = addDays(d, -1); }
+    let best = 0, run = 0, prev = null;
+    Array.from(set).sort().forEach(k => { const dd = fromKey(k); run = prev && dayKey(addDays(prev, 1)) === k ? run + 1 : 1; prev = dd; if (run > best) best = run; });
+    const next = JUB.find(j => j > n) || null;
+    return { n, today, best: Math.max(best, n), set, jubilee: today && JUB.includes(n), next };
+  }
+  const seenGet = () => { try { return Object.assign({ n: 0, day: "", ign: "", jub: 0 }, JSON.parse(localStorage.getItem("orbit.streakSeen") || "{}")); } catch (e) { return { n: 0, day: "", ign: "", jub: 0 }; } };
+  const seenPut = s => { try { localStorage.setItem("orbit.streakSeen", JSON.stringify(s)); } catch (e) {} };
+  const reduced = () => matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const NS = "http://www.w3.org/2000/svg";
+  function svgEl(tag, attrs, kids){ const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); (kids || []).forEach(c => e.append(c)); return e; }
+  /* the flame: three layered tongues, each flickering at its own pace, a glow behind, sparks for the blaze */
+  function flameSvg(){
+    const id = "fl" + (++uidN);
+    const grad = (gid, a, b) => svgEl("linearGradient", { id: gid, x1: "0", y1: "1", x2: "0", y2: "0" }, [svgEl("stop", { offset: "0", "stop-color": a }), svgEl("stop", { offset: "1", "stop-color": b })]);
+    return svgEl("svg", { viewBox: "0 0 32 40", class: "fsvg", "aria-hidden": "true" }, [
+      svgEl("defs", {}, [grad(id + "a", "#FF3D1F", "#FF9A1F"), grad(id + "b", "#FF9A1F", "#FFD54A"), grad(id + "c", "#FFE58A", "#FFFBEA")]),
+      svgEl("g", { class: "fgrp" }, [
+        svgEl("path", { class: "f1", fill: "url(#" + id + "a)", d: "M16 1.5c2 7.5 10.5 11.5 10.5 23a10.5 10.5 0 0 1-21 0c0-5.5 3.2-8.8 5.4-10.8 0 3.2 1 5.4 3.1 6.6C13 14 13.8 7.5 16 1.5z" }),
+        svgEl("path", { class: "f2", fill: "url(#" + id + "b)", d: "M16.4 12c1.2 4.3 6.4 7.3 6.4 13.6a6.8 6.8 0 0 1-13.6 0c0-3.4 2.1-5.6 3.3-6.6 0 2.1.8 3.4 2.1 3.6-.9-4 .3-7.6 1.8-10.6z" }),
+        svgEl("path", { class: "f3", fill: "url(#" + id + "c)", d: "M16.2 22.5c1 2.1 3.4 3.4 3.4 6.4a3.6 3.6 0 0 1-7.2 0c0-2 1.2-3.3 2.2-4 .1 1 .5 1.6 1 1.7-.3-1.4 0-2.8.6-4.1z" })
+      ])
+    ]);
+  }
+  /* the number: rolls from the old value to the new one */
+  function setNum(el, from, to, delay){
+    const tok = el._tok = (el._tok || 0) + 1;   // a newer number wins over a roll still under way
+    el.innerHTML = "";
+    if (from === to || reduced()){ el.append(h("span", { class: "nr", text: String(to) })); return; }
+    const roll = h("span", { class: "nroll" + (to < from ? " down" : "") }, h("span", { text: String(to < from ? to : from) }), h("span", { text: String(to < from ? from : to) }));
+    el.append(roll);
+    setTimeout(() => { if (el._tok === tok) roll.classList.add("go"); }, delay || 0);
+    setTimeout(() => { if (el._tok !== tok) return; el.innerHTML = ""; el.append(h("span", { class: "nr", text: String(to) })); }, (delay || 0) + 900);
+  }
+  /* the flame and its number, ready for a page header (sm) or the home screen (lg) */
+  function badge(opts){
+    opts = opts || {};
+    const fl = h("span", { class: "flame" }, h("span", { class: "fglow" }), flameSvg(), h("span", { class: "fspark" }), h("span", { class: "fring" }),
+      ...[0, 1, 2, 3, 4].map(i => h("span", { class: "fember e" + i })));
+    const num = h("span", { class: "snum" });
+    const cap = opts.size === "lg" ? h("span", { class: "scap" }) : null;
+    const el = h("button", { type: "button", class: "streak " + (opts.size || "sm"), onclick: () => details() }, fl, h("span", { class: "stext" }, num, cap));
+    let shown = null;
+    el.update = () => {
+      const c = calc(), seen = seenGet(), tk = todayKey();
+      const from = shown == null ? (seen.n > c.n || !c.today ? c.n : seen.n) : shown;
+      const state = c.n === 0 ? "out" : !c.today ? "wait" : c.jubilee ? "blaze" : "lit";
+      el.className = "streak " + (opts.size || "sm") + " s-" + state;
+      el.setAttribute("aria-label", "Серия: " + c.n + " " + plural(c.n, "день", "дня", "дней") + " подряд" + (state === "wait" ? ", сегодня ещё нет выполненных задач" : ""));
+      const grew = c.today && c.n > from;
+      const ignite = c.today && c.n > 0 && c.n <= 3 && (grew || seen.ign !== tk) && !reduced();
+      if (ignite){ fl.classList.remove("ignite"); void fl.offsetWidth; fl.classList.add("ignite"); setTimeout(() => fl.classList.remove("ignite"), 1700); }
+      setNum(num, from, c.n, ignite ? 750 : 150);
+      if (cap) cap.textContent = state === "out" ? "начни серию сегодня" : plural(c.n, "день", "дня", "дней") + " подряд" + (state === "wait" ? " · сделай задачу" : "");
+      shown = c.n;
+      seenPut({ n: c.n, day: tk, ign: ignite ? tk : seen.ign, jub: seen.jub });
+      if (c.jubilee && seen.jub !== c.n && opts.celebrate !== false) setTimeout(() => celebrate(c.n), ignite ? 1500 : grew ? 900 : 350);
+      return c;
+    };
+    el.update();
+    return el;
+  }
+  const WORDS = { 3: "Три дня — привычка пускает корни", 7: "Целая неделя без пропусков", 14: "Две недели подряд!", 21: "21 день — привычка сформирована", 30: "Месяц без единого пропуска", 50: "Полсотни дней в огне",
+    75: "75 дней — это уже характер", 100: "Сотня! Легендарная серия", 150: "150 дней — неудержимо", 200: "200 дней подряд", 250: "250 дней — четверть тысячи", 300: "300 дней огня", 365: "Целый год каждый день!", 500: "500 дней. Невероятно", 730: "Два года подряд", 1000: "Тысяча дней!" };
+  /* a round day: the flame blazes over the whole screen, the number counts up, embers rise */
+  function celebrate(n){
+    const s = seenGet(); if (s.jub === n) return; s.jub = n; seenPut(s);
+    const big = h("span", { class: "flame" }, h("span", { class: "fglow" }), flameSvg(), h("span", { class: "fring" }), ...[0, 1, 2, 3, 4].map(i => h("span", { class: "fember e" + i })));
+    const count = h("b", { class: "cnum", text: "0" });
+    const ov = h("div", { class: "celebrate", role: "dialog", "aria-modal": "true", "aria-label": n + " дней подряд" },
+      h("div", { class: "cembers" }, ...Array.from({ length: 18 }, (_, i) => h("i", { style: "left:" + (4 + (i * 53) % 92) + "%;animation-delay:" + ((i * 0.37) % 2.4).toFixed(2) + "s;animation-duration:" + (2.4 + (i % 5) * 0.35).toFixed(2) + "s" }))),
+      h("div", { class: "cbox" }, h("div", { class: "streak lg s-blaze cflame" }, big), count,
+        h("div", { class: "ctitle", text: plural(n, "день", "дня", "дней") + " подряд" }), h("p", { text: WORDS[n] || "Серия продолжается" }),
+        h("button", { class: "btn primary", type: "button", text: "Так держать" })));
+    const close = () => { ov.classList.add("out"); setTimeout(() => ov.remove(), 260); const i = openSheets.indexOf(close); if (i >= 0) openSheets.splice(i, 1); };
+    ov.addEventListener("click", close);
+    document.body.append(ov); openSheets.push(close);
+    try { navigator.vibrate && navigator.vibrate([18, 40, 28]); } catch (e) {}
+    const t0 = performance.now(), dur = Math.min(1400, 500 + n * 12);
+    const step = t => { const p = Math.min(1, (t - t0) / dur), e = 1 - Math.pow(1 - p, 3); count.textContent = String(Math.round(n * e)); if (p < 1) requestAnimationFrame(step); };
+    requestAnimationFrame(step);
+    setTimeout(() => { count.textContent = String(n); }, dur + 80);   // a throttled tab still ends on the right number
+  }
+  /* tap on the flame: the streak, the best one, the last five weeks and the next round day */
+  function details(){
+    const c = calc();
+    sheet("Серия", body => {
+      body.append(h("div", { class: "sdet" },
+        h("div", {}, h("b", { text: String(c.n) }), h("span", { text: plural(c.n, "день", "дня", "дней") + " подряд" })),
+        h("div", {}, h("b", { text: String(c.best) }), h("span", { text: "лучшая серия" })),
+        h("div", {}, h("b", { text: c.next ? String(c.next - c.n) : "—" }), h("span", { text: c.next ? "до " + c.next + " " + plural(c.next, "дня", "дней", "дней") : "все рубежи взяты" }))));
+      const grid = h("div", { class: "sgrid" }), start = addDays(startOfDay(new Date()), -34);
+      ["пн", "вт", "ср", "чт", "пт", "сб", "вс"].forEach(w => grid.append(h("span", { class: "sw", text: w })));
+      const off = (wd(start) + 6) % 7; for (let i = 0; i < off; i++) grid.append(h("span"));
+      for (let i = 0; i < 35; i++){ const d = addDays(start, i), k = dayKey(d); grid.append(h("span", { class: "sd" + (c.set.has(k) ? " on" : "") + (k === todayKey() ? " now" : ""), title: k, text: String(d.getDate()) })); }
+      body.append(grid);
+      body.append(h("p", { class: "hint", text: c.n === 0 ? "Выполни любую задачу в Today — и огонёк загорится." : !c.today ? "Сегодня ещё нет выполненных задач — сделай хотя бы одну, чтобы серия не прервалась." : "Сегодня засчитано. Возвращайся завтра — огонёк ждёт." }));
+    }, null, { closeText: "Понятно" });
+  }
+  return { calc, badge, celebrate, details, JUB };
+})();
+
 /* ───────── back button (Android) and offline (iPhone) ───────── */
 window.orbitBack = () => {
   if (openSheets.length){ openSheets[openSheets.length - 1](); return true; }
@@ -524,6 +738,9 @@ const SYNC = (() => {
     diary: { skip: d => d.mode === "pass", cols: { entries: { list: d => d.entries = d.entries || [], canon: e => ({ id: s(e.id), day: s(e.day), title: s(e.title), text: s(e.text), mood: n(e.mood), tags: strs(e.tags), created: n(e.created), updated: n(e.updated) }) } } },
     echo: { cols: { notes: { list: d => d.notes = d.notes || [], canon: x => ({ id: s(x.id), created: n(x.created), title: s(x.title), text: s(x.text), summary: strs(x.summary),
       tasks: (x.tasks || []).map(t => ({ t: s(t && t.t), done: b(t && t.done) })), dur: Math.round(n(x.dur)), tags: strs(x.tags), pinned: b(x.pinned) }) } } },
+    /* the chosen style: one record, so a change on any device reaches the others (the PC keeps it in core settings) */
+    settings: { cols: { prefs: { list: d => { d.prefs = d.prefs || []; if (d.themeAt && !d.prefs.some(p => p && p.id === "theme")) d.prefs.push({ id: "theme", value: d.theme, at: d.themeAt }); return d.prefs; },
+      canon: p => ({ id: s(p.id), value: s(p.value), at: n(p.at) }) } } },
     assistant: { cols: { history: { list: d => d.history = d.history || [], id: x => s(x.id || Math.round(n(x.at))), keep: x => !!x.error,
       canon: x => ({ id: s(x.id || Math.round(n(x.at))), q: s(x.q), a: s(x.a), mode: s(x.mode), kind: s(x.kind) || "analyze", subject: s(x.subject) || "auto", at: Math.round(n(x.at)), hadImage: b(x.photo || x.hadImage) }) } } }
   };
@@ -546,6 +763,7 @@ const SYNC = (() => {
       list.length = 0; out.forEach(x => list.push(x));
     });
     if (app === "focus" && data.sessions) data.sessions.sort((a, b2) => n(a.start) - n(b2.start));
+    if (app === "settings"){ const t = (data.prefs || []).find(p => p && p.id === "theme"); if (t && t.value){ data.theme = t.value; data.themeAt = t.at; } }
     if (app === "assistant" && data.history) data.history.sort((a, b2) => n(b2.at) - n(a.at));
   }
   const stable = o => Array.isArray(o) ? o.map(stable) : o && typeof o === "object" ? Object.keys(o).sort().reduce((r, k) => (r[k] = stable(o[k]), r), {}) : o;
@@ -640,12 +858,16 @@ const SYNC = (() => {
         for (const name of Object.keys(files)) if (/^orbit-/.test(name) && (salt = saltOf(files[name]))) break;
         if (!salt && files["summa-sync.enc"]) salt = saltOf(files["summa-sync.enc"]);
         if (!salt) salt = crypto.getRandomValues(new Uint8Array(16));
-        const puts = {}, todo = [];
+        const puts = {}, todo = []; let decOk = 0;
         for (const app of Object.keys(APPS)){
           const data = store.load(app, {});
           if (APPS[app].skip && APPS[app].skip(data)) continue;
           const file = "orbit-" + app + ".enc", box = files[file];
-          const remote = box ? normalize(app, parse(app, await decrypt(box, c.pass))) : empty(app);
+          let remote = empty(app);
+          if (box){
+            try { remote = normalize(app, parse(app, await decrypt(box, c.pass))); decOk++; }
+            catch (e) { if (!(app === "settings" && decOk > 0)) throw e; }   // a style file made with another password: ours replaces it
+          }
           let base; try { base = parse(app, localStorage.getItem("orbit.syncbase." + app)); } catch (e) { base = empty(app); }
           const snap = canonOf(app, data), merged = merge(app, base, snap, remote), mj = toJson(merged);
           if (mj !== toJson(snap)) todo.push({ app, snap, merged });

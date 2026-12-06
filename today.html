@@ -1,6 +1,6 @@
 <!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#0B0E1E">
 <title>Today · Orbit</title><link rel="manifest" href="manifest.webmanifest"><link rel="apple-touch-icon" href="apple-touch-icon.png"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><meta name="apple-mobile-web-app-title" content="Orbit">
-<link rel="stylesheet" href="kit.css"><script src="kit.js"></script></head><body><div class="app" id="app"></div>
+<link rel="stylesheet" href="kit.css"><link rel="stylesheet" href="themes.css"><script src="kit.js"></script><script src="assist.js" defer></script></head><body><div class="app" id="app"></div>
 <script>
 /* Today: tasks for the day — plain words in, «what matters first», does the day fit, a focus timer, the matrix, the evening summary. */
 let data = store.load("today", { tasks: [], workEnd: 22, lastCarry: "" });
@@ -49,9 +49,11 @@ function stopFocus(){
 /* ───────── the page ───────── */
 const app = $("app");
 const head = header({ title: "Today", app: "today", actions: [{ icon: "gear", label: "Настройки", on: settingsForm }] });
+const flame = STREAK.badge(); head.insertBefore(flame, head.querySelector(".iconbtn"));
 let entry, preview;
 function render(){
   app.innerHTML = ""; app.append(head);
+  if (render.ran) flame.update(); render.ran = true;
   const key = shown, list = dayTasks(key), done = list.filter(t => doneOn(t, key)).length;
   head.setSub((key === todayKey() ? "Сегодня" : whenWord(fromKey(key)).replace(/^./, c => c.toUpperCase())) + " · сделано " + done + " из " + list.length);
   const page = h("div", { class: "stack" }); app.append(page);

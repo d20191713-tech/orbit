@@ -1,0 +1,103 @@
+/* Orbit for the phone: the nine styles of Orbit on the PC (src/Core/Theme.cs), the same colours and the same names.
+   The chosen one is on <html data-theme="…">; it is synchronized between the PC, iPhone and Android. Summa uses it too. */
+:root,:root[data-theme="neon"]{
+  --bg:#0B0F22; --surface:#121731; --surface2:#1A2045; --line:#252C4C; --sheet:#121731;
+  --fg:#E7EAF6; --muted:#8A93B8; --faint:#5F6894;
+  --accent:#7C5CFF; --accent2:#22D3EE; --on-accent:#FFFFFF;
+  --good:#34D399; --warn:#F2B24C; --bad:#FF6B88;
+  --s0:#7C6CFF; --s1:#3FA9F5; --s2:#2CC7B0; --s3:#F2B24C; --s4:#E8678A; --s5:#4A5280;
+  --shadow:0 1px 2px rgba(0,0,0,.25),0 8px 24px rgba(0,0,0,.18);
+  --bgimg:radial-gradient(60% 40% at 8% 0%,rgba(124,92,255,.18),transparent 70%),radial-gradient(60% 40% at 100% 100%,rgba(34,211,238,.11),transparent 70%);
+  --f-display:"Manrope","Segoe UI",system-ui,-apple-system,sans-serif;
+  --f-body:"Inter","Segoe UI",system-ui,-apple-system,sans-serif;
+  --r:16px; --r2:12px; --bw:1px;
+  color-scheme:dark;
+}
+:root[data-theme="graphite"]{
+  --bg:#16181D; --surface:#1D2027; --surface2:#262A33; --line:#30353F; --sheet:#1D2027;
+  --fg:#E9EBEF; --muted:#A3A9B4; --faint:#727987;
+  --accent:#6EA8FE; --accent2:#8C9CFF; --on-accent:#0E1116;
+  --good:#4CC38A; --warn:#E5B454; --bad:#F07178;
+  --s0:#6EA8FE; --s1:#4CC38A; --s2:#E5B454; --s3:#C792EA; --s4:#F07178; --s5:#5C6370;
+  --shadow:0 1px 2px rgba(0,0,0,.3),0 8px 22px rgba(0,0,0,.2); --bgimg:none;
+  --r:14px; --r2:11px; color-scheme:dark;
+}
+:root[data-theme="paper"]{
+  --bg:#E9E7E1; --surface:#F6F5F1; --surface2:#E8E5DD; --line:#D3CEC2; --sheet:#F6F5F1;
+  --fg:#22201C; --muted:#57524A; --faint:#837E73;
+  --accent:#355F96; --accent2:#4F82BE; --on-accent:#FFFFFF;
+  --good:#2B7D4F; --warn:#A86B12; --bad:#B83B33;
+  --s0:#355F96; --s1:#B83B33; --s2:#2B7D4F; --s3:#A86B12; --s4:#7A5BA6; --s5:#9A958A;
+  --shadow:0 1px 2px rgba(34,32,28,.06),0 6px 18px rgba(34,32,28,.05); --bgimg:none;
+  --f-display:Georgia,"Iowan Old Style","Times New Roman",serif;
+  --r:14px; --r2:11px; color-scheme:light;
+}
+:root[data-theme="black"]{
+  --bg:#050505; --surface:#111111; --surface2:#1B1B1B; --line:#262626; --sheet:#111111;
+  --fg:#F3F3F3; --muted:#9A9A9A; --faint:#666666;
+  --accent:#F3F3F3; --accent2:#BDBDBD; --on-accent:#000000;
+  --good:#7BD88F; --warn:#E8D84A; --bad:#FF6B6B;
+  --s0:#F2F2F2; --s1:#B5B5B5; --s2:#808080; --s3:#E8D84A; --s4:#5C5C5C; --s5:#3A3A3A;
+  --shadow:none; --bgimg:none;
+  --f-display:"Bahnschrift SemiCondensed","Bahnschrift","Avenir Next Condensed","Roboto Condensed","Arial Narrow",sans-serif;
+  --r:8px; --r2:6px; color-scheme:dark;
+}
+:root[data-theme="glass"]{
+  --bg:#1D2B4F; --surface:rgba(255,255,255,.17); --surface2:rgba(255,255,255,.2); --line:rgba(255,255,255,.25); --sheet:#33426A;
+  --fg:#FFFFFF; --muted:#DDE4F7; --faint:#AEBADB;
+  --accent:#8AB4FF; --accent2:#C7A6FF; --on-accent:#101830;
+  --good:#7EF0D0; --warn:#FFD38A; --bad:#FFB3C7;
+  --s0:#8AB4FF; --s1:#C7A6FF; --s2:#7EF0D0; --s3:#FFD38A; --s4:#FFB3C7; --s5:#9FB3D9;
+  --shadow:0 8px 28px rgba(5,10,30,.25);
+  --bgimg:radial-gradient(70% 45% at 5% 0%,rgba(108,123,255,.5),transparent 70%),radial-gradient(70% 45% at 100% 100%,rgba(255,143,208,.4),transparent 70%),linear-gradient(160deg,#1D2B4F,#141E3A);
+  --r:20px; --r2:14px; color-scheme:dark;
+}
+:root[data-theme="crt"]{
+  --bg:#120C02; --surface:#1C1405; --surface2:#281C08; --line:#5A3F10; --sheet:#1C1405;
+  --fg:#FFBE4D; --muted:#B8862F; --faint:#7A5A20;
+  --accent:#FFBE4D; --accent2:#FF8A1F; --on-accent:#120C02;
+  --good:#FFE0A1; --warn:#FF8A1F; --bad:#FF5A3C;
+  --s0:#FFBE4D; --s1:#FF8A1F; --s2:#A8701C; --s3:#FFE0A1; --s4:#FFCF80; --s5:#6B4A12;
+  --shadow:none; --bgimg:radial-gradient(80% 50% at 10% 0%,rgba(255,170,40,.12),transparent 70%);
+  --f-display:"Cascadia Mono",ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+  --f-body:"Cascadia Mono",ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+  --r:0px; --r2:0px; color-scheme:dark;
+}
+:root[data-theme="brutal"]{
+  --bg:#FFF6D6; --surface:#FFFFFF; --surface2:#FFE14D; --line:#111111; --sheet:#FFFFFF;
+  --fg:#111111; --muted:#3B3B3B; --faint:#6B6B6B;
+  --accent:#111111; --accent2:#FF4D2E; --on-accent:#FFF6D6;
+  --good:#18A058; --warn:#FF8A00; --bad:#FF4D2E;
+  --s0:#111111; --s1:#FF4D2E; --s2:#2F6BFF; --s3:#FFC400; --s4:#18A058; --s5:#9A9A9A;
+  --shadow:4px 4px 0 #111111; --bgimg:none;
+  --f-display:"Bahnschrift","Avenir Next","Segoe UI",system-ui,sans-serif;
+  --r:0px; --r2:0px; --bw:2px; color-scheme:light;
+}
+:root[data-theme="aurora"]{
+  --bg:#E9E3F3; --surface:#F8F6FC; --surface2:#ECE6F6; --line:#D6CCE8; --sheet:#F8F6FC;
+  --fg:#1F1830; --muted:#564C6E; --faint:#7F7596;
+  --accent:#7A4FE0; --accent2:#C2508A; --on-accent:#FFFFFF;
+  --good:#1E8C77; --warn:#B57412; --bad:#C2386A;
+  --s0:#7A4FE0; --s1:#C2508A; --s2:#2A9E8C; --s3:#C98A1E; --s4:#4F7FD6; --s5:#9A8FB5;
+  --shadow:0 1px 2px rgba(31,24,48,.06),0 6px 18px rgba(31,24,48,.06);
+  --bgimg:radial-gradient(70% 40% at 8% 0%,rgba(201,182,242,.55),transparent 70%),radial-gradient(70% 40% at 100% 100%,rgba(242,194,216,.45),transparent 70%);
+  --r:20px; --r2:14px; color-scheme:light;
+}
+:root[data-theme="cyber"]{
+  --bg:#0A0A12; --surface:#131322; --surface2:#1D1D33; --line:#33334F; --sheet:#131322;
+  --fg:#F2F2F2; --muted:#9B9BB8; --faint:#5C5C7A;
+  --accent:#F3E600; --accent2:#00E5FF; --on-accent:#0A0A12;
+  --good:#39FF88; --warn:#F3E600; --bad:#FF2A6D;
+  --s0:#F3E600; --s1:#00E5FF; --s2:#FF2A6D; --s3:#7A5CFF; --s4:#39FF88; --s5:#5C5C7A;
+  --shadow:0 0 0 1px rgba(0,229,255,.08),0 8px 24px rgba(0,0,0,.35);
+  --bgimg:radial-gradient(60% 40% at 0% 0%,rgba(243,230,0,.09),transparent 70%),radial-gradient(60% 40% at 100% 100%,rgba(0,229,255,.1),transparent 70%);
+  --f-display:"Bahnschrift SemiCondensed","Bahnschrift","Avenir Next Condensed","Roboto Condensed","Arial Narrow",sans-serif;
+  --r:2px; --r2:2px; color-scheme:dark;
+}
+/* shared parts every style needs */
+body{background-image:var(--bgimg,none);background-repeat:no-repeat;background-size:100% 100vh}
+.sheet,.shead{background:var(--sheet,var(--surface))}
+:root[data-theme="glass"] .card,:root[data-theme="glass"] .tile{-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px)}
+:root[data-theme="brutal"] .card,:root[data-theme="brutal"] .tile,:root[data-theme="brutal"] .btn,:root[data-theme="brutal"] .field,:root[data-theme="brutal"] .sheet{border-width:2px}
+:root[data-theme="brutal"] .btn.primary{color:#FFF6D6}
+:root[data-theme="crt"] body{text-shadow:0 0 6px rgba(255,190,77,.25)}

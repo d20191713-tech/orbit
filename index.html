@@ -1,8 +1,10 @@
 <!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#0B0E1E">
 <title>Orbit</title><link rel="manifest" href="manifest.webmanifest"><link rel="apple-touch-icon" href="apple-touch-icon.png"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><meta name="apple-mobile-web-app-title" content="Orbit">
-<link rel="stylesheet" href="kit.css"><script src="kit.js"></script>
+<link rel="stylesheet" href="kit.css"><link rel="stylesheet" href="themes.css"><script src="kit.js"></script>
+<script src="stories.js"></script><script src="assist.js" defer></script>
 <style>
-.hero{padding:6px 2px 2px}
+.hero{padding:6px 2px 2px;display:flex;align-items:center;gap:12px}
+.hero .grow{min-width:0}
 .hero h1{margin:0;font-family:var(--f-display);font-size:28px;font-weight:800;letter-spacing:-.02em}
 .hero p{margin:2px 0 0;color:var(--muted)}
 .sum{display:grid;grid-template-columns:1fr 1fr;gap:10px}
@@ -22,7 +24,7 @@
 <script>
 /* Orbit home: what today holds across every program, one line to add anything, all the apps, settings and backup. */
 const app = $("app");
-let qa, qprev, route = null;
+let qa, qprev, qmic, qadd, qaAuto = 0, route = null, heroFlame = null;
 
 /* ── what each program says about today ── */
 function todayInfo(){
@@ -66,16 +68,20 @@ function render(){
   app.append(h("header", { class: "top" }, h("div", { class: "logo", style: "background:linear-gradient(135deg,#7C5CFF,#22D3EE)" }, icon("orbit")), h("div", { class: "brand" }, h("b", { text: "Orbit" }), h("span", { text: longDate(new Date()) })),
     h("button", { class: "iconbtn", "aria-label": "Настройки", onclick: settingsForm }, icon("gear"))));
   const page = h("div", { class: "stack" }); app.append(page);
-  page.append(h("div", { class: "hero" }, h("h1", { text: hello() + (name ? ", " + name : "") }), h("p", { text: dayLine() })));
+  if (!heroFlame) heroFlame = STREAK.badge({ size: "lg" }); else heroFlame.update();
+  page.append(h("div", { class: "hero" }, h("div", { class: "grow" }, h("h1", { text: hello() + (name ? ", " + name : "") }), h("p", { text: dayLine() })), heroFlame));
 
   /* one line for anything */
-  qa = h("input", { class: "field", placeholder: "Что сделать или запомнить?", enterkeyhint: "done", oninput: showRoute, onkeydown: e => { if (e.key === "Enter") { e.preventDefault(); quickAdd(route); } } });
+  qa = h("input", { class: "field", placeholder: "Что сделать, запомнить или «кофе 25»?", enterkeyhint: "done", oninput: () => { qaCancelAuto(); showRoute(); }, onkeydown: e => { if (e.key === "Enter") { e.preventDefault(); quickAdd(route); } } });
   qprev = h("div", { class: "routes", hidden: true });
-  page.append(h("div", { class: "card" }, h("div", { class: "entry" }, qa, h("button", { class: "btn primary", "aria-label": "Добавить", onclick: () => quickAdd(route) }, icon("plus"))), qprev));
+  qmic = h("button", { class: "btn ghost qmic", type: "button", "aria-label": "Сказать голосом", onclick: qaVoice }, icon("mic"));
+  qadd = h("button", { class: "btn primary qadd", "aria-label": "Добавить", onclick: () => quickAdd(route) }, icon("plus"));
+  page.append(h("div", { class: "card qcard" }, h("div", { class: "entry" }, qa, qmic, qadd), qprev));
+  page.append(STORIES.entry());
 
   /* today, from every program */
   const t = todayInfo(), r = remindInfo(), hb = habitInfo(), cd = cardsInfo(), ev = eventInfo(), fo = focusInfo(), sm = summaInfo();
-  const tile = (id, ic, label, big, small, wide) => h("a", { class: "tile" + (wide ? " wide" : ""), href: (appById(id) || { file: id }).file + (id === "goals" ? "#habits" : "") }, h("div", { class: "k" }, icon(ic), label), h("b", { text: big }), small ? h("small", { text: small }) : null);
+  const tile = (id, ic, label, big, small, wide) => h("a", { class: "tile" + (wide ? " wide" : ""), "data-qt": id, href: (appById(id) || { file: id }).file + (id === "goals" ? "#habits" : "") }, h("div", { class: "k" }, icon(ic), label), h("b", { text: big }), small ? h("small", { text: small }) : null);
   const sum = h("div", { class: "sum" });
   sum.append(tile("today", "today", "Задачи", t.total ? (t.left ? t.done + " / " + t.total : "Все сделаны ✓") : "Пусто", t.total ? (t.left ? "осталось " + t.left : "отличный день") + (t.overdue ? " · +" + t.overdue + " с прошлых дней" : "") : "добавь план на день"));
   sum.append(tile("remind", "bell", "Напоминания", r.next ? timeStr(r.next.d) + (dayKey(r.next.d) !== todayKey() ? " " + whenWord(r.next.d) : "") : "Нет", r.next ? r.next.t : r.missed ? "пропущено: " + r.missed : "ничего не запланировано"));
@@ -90,7 +96,7 @@ function render(){
   page.append(h("div", { class: "lbl", text: "Программы" }));
   const grid = h("div", { class: "apps" });
   APPS.forEach(a => { const n = badgeOf[a.id] ? badgeOf[a.id]() : 0;
-    grid.append(h("a", { href: a.file, "aria-label": a.name + (n ? ", " + n : "") }, appIcon(a.id), n ? h("span", { class: "badge", text: n > 99 ? "99+" : String(n) }) : null, h("b", { text: a.name }), h("span", { text: a.what }))); });
+    grid.append(h("a", { href: a.file, "data-qt": a.id, "aria-label": a.name + (n ? ", " + n : "") }, appIcon(a.id), n ? h("span", { class: "badge", text: n > 99 ? "99+" : String(n) }) : null, h("b", { text: a.name }), h("span", { text: a.what }))); });
   page.append(grid);
 
   const pc = h("div", { class: "card" }, h("b", { text: "Только на компьютере" }), h("p", { class: "muted small", style: "margin:4px 0 6px", text: "Эти программы управляют самим ПК, поэтому на телефоне их нет." }));
@@ -106,30 +112,86 @@ function dayLine(){
   return parts.length ? "Сегодня: " + parts.join(", ") + "." : "На сегодня ничего не запланировано.";
 }
 
-/* ── quick add: Today, Remind, Notes or Calendar ── */
+/* ── quick add: Today, Remind, Calendar, Notes or Summa — typed or said; the card flies to where it went ── */
+const MONEY = /(^|\s)(\$\s*)?\d[\d  ]*(?:[.,]\d+)?\s*(к|k|тыс\.?|тысяч[аи]?|млн|сум[а-яё]*|so'm|\$|usd|долл[а-яё]*|тг|тенге|₸)?$/i;
 function guess(text){
   const w = parseWhen(text);
   if (/^(заметка|запомнить|идея)[:\s]/i.test(text)) return "note";
+  if (/^(трата|расход|доход|summa|сумма)[:\s]/i.test(text)) return "summa";
   if (/(встреч|день рождени|лекци|концерт|приём|прием|созвон|свадьб)/i.test(text) && w.date) return "event";
-  if (w.date && w.time) return "remind";
+  if (!w.date && /[a-zа-яё]/i.test(text) && (MONEY.test(text.trim()) || /^\+\s*\d/.test(text.trim()))) return "summa";
+  if (/^напомн/i.test(text) || (w.date && w.time)) return "remind";
+  if (text.length > 90) return "note";
   return "today";
 }
-const ROUTES = { today: { text: "В Today", icon: "today" }, remind: { text: "Напомнить", icon: "bell" }, event: { text: "В календарь", icon: "calendar" }, note: { text: "Заметка", icon: "notes" } };
+const ROUTES = { today: { text: "В Today", icon: "today" }, remind: { text: "Напомнить", icon: "bell" }, event: { text: "В календарь", icon: "calendar" }, note: { text: "Заметка", icon: "notes" }, summa: { text: "В Summa", icon: "summa" } };
+const ROUTE_TARGET = { today: "today", remind: "remind", event: "calendar", note: "notes", summa: "summa" };
 function showRoute(){
   const t = qa.value.trim(); qprev.innerHTML = ""; qprev.hidden = !t; if (!t) { route = null; return; }
   if (!route || !qprev.dataset.locked) route = guess(t);
-  Object.keys(ROUTES).forEach(k => qprev.append(h("button", { class: "chip", "aria-pressed": String(k === route), onclick: () => { route = k; qprev.dataset.locked = "1"; showRoute(); } }, ROUTES[k].text)));
+  Object.keys(ROUTES).forEach(k => qprev.append(h("button", { class: "chip", "aria-pressed": String(k === route), onclick: () => { qaCancelAuto(); route = k; qprev.dataset.locked = "1"; showRoute(); } }, icon(ROUTES[k].icon), ROUTES[k].text)));
   const w = parseWhen(t);
-  if (w.date && route !== "note") qprev.append(h("span", { class: "small muted", style: "align-self:center", text: whenWord(w.date) + (w.time ? " в " + timeStr(w.date) : "") + (w.repeat ? ", " + repeatText(w.repeat) : "") }));
+  if (w.date && route !== "note" && route !== "summa") qprev.append(h("span", { class: "small muted", style: "align-self:center", text: whenWord(w.date) + (w.time ? " в " + timeStr(w.date) : "") + (w.repeat ? ", " + repeatText(w.repeat) : "") }));
+}
+function qaCancelAuto(){ if (qaAuto){ clearTimeout(qaAuto); qaAuto = 0; qadd.classList.remove("counting"); } }
+function qaVoice(){
+  qaCancelAuto();
+  const V = window.OrbitVoice; if (!V) { toast("Голос ещё загружается — попробуй через секунду"); return; }
+  if (V.busy) { V.stop(); return; }
+  V.start({
+    partial: t => { qa.value = t; showRoute(); },
+    final: t => { if (!t) return; qa.value = t; showRoute(); qadd.classList.add("counting"); qaAuto = setTimeout(() => { qaAuto = 0; qadd.classList.remove("counting"); quickAdd(route); }, 1600); },
+    state: (st, why) => { qmic.classList.toggle("on", st === "listening"); qmic.classList.toggle("wait", st === "thinking"); if (st === "listening") qa.placeholder = "Говори… нажми ещё раз, чтобы закончить"; else qa.placeholder = "Что сделать, запомнить или «кофе 25»?"; if (why) toast(why); }
+  });
+}
+/* a little card with the text leaves the field and lands on the tile of the program it went to */
+function qaFly(text, kind, done){
+  const from = qa.getBoundingClientRect(), id = ROUTE_TARGET[kind];
+  const target = [...document.querySelectorAll('[data-qt="' + id + '"]')][0];
+  if (!target || matchMedia("(prefers-reduced-motion: reduce)").matches) { done(); return; }
+  const to = target.getBoundingClientRect(), vh = innerHeight;
+  const card = h("div", { class: "qfly" }, icon(ROUTES[kind].icon), h("span", { text: text }));
+  card.style.left = from.left + "px"; card.style.top = from.top + "px"; card.style.width = from.width + "px";
+  document.body.append(card);
+  const cx = from.left + from.width / 2, cy = from.top + from.height / 2;
+  const tx = to.left + to.width / 2 - cx, ty = Math.min(to.top + Math.min(to.height, 60) / 2, vh - 40) - cy;
+  const lift = Math.min(-40, ty * 0.25 - 60);
+  const a = card.animate([
+    { transform: "translate(0,0) scale(1) rotate(0)", opacity: 1, offset: 0 },
+    { transform: "translate(0,-10px) scale(1.04) rotate(-1deg)", opacity: 1, offset: .14 },
+    { transform: "translate(" + tx * .5 + "px," + (ty * .5 + lift) + "px) scale(.62) rotate(4deg)", opacity: 1, offset: .55 },
+    { transform: "translate(" + tx + "px," + ty + "px) scale(.12) rotate(8deg)", opacity: .2, offset: 1 }
+  ], { duration: 720, easing: "cubic-bezier(.45,0,.2,1)", fill: "forwards" });
+  let fin = false; const end = () => { if (fin) return; fin = true; card.remove(); done(); };
+  a.onfinish = end; setTimeout(end, 820);   // also when the page is in the background and animations wait
+}
+function qaHit(kind){
+  const el = document.querySelector('[data-qt="' + ROUTE_TARGET[kind] + '"]'); if (!el) return;
+  el.classList.remove("qhit"); void el.offsetWidth; el.classList.add("qhit"); setTimeout(() => el.classList.remove("qhit"), 900);
+  if (navigator.vibrate) try { navigator.vibrate(12); } catch (e) {}
 }
 function quickAdd(kind){
+  qaCancelAuto();
   const t = qa.value.trim(); if (!t) return; kind = kind || guess(t);
   const w = parseWhen(t), title = w.rest || t;
-  if (kind === "today") { addTodayTask(title, { day: w.date ? dayKey(w.date) : todayKey(), time: w.time && w.date ? timeStr(w.date) : undefined, repeat: w.repeat || undefined }); toast("В Today" + (w.date && dayKey(w.date) !== todayKey() ? " на " + whenWord(w.date) : "")); }
-  else if (kind === "remind") { let at = w.date && w.time ? w.date : null; if (!at) { at = new Date(); at.setHours(at.getHours() + 1, 0, 0, 0); } addReminder(title, at, w.repeat); toast("Напомню " + whenWord(at) + " в " + timeStr(at)); }
-  else if (kind === "event") { const d = store.load("calendar", { events: [] }), s = w.date || new Date(); d.events.push({ id: uid(), title, start: s.getTime(), end: w.time ? s.getTime() + 36e5 : null, allDay: !w.time, color: "#8C6EFF", repeat: w.repeat, alarm: w.time ? 15 : null, created: Date.now() }); store.save("calendar", d); syncAlarms(); toast("В календарь: " + whenWord(s) + (w.time ? " в " + timeStr(s) : "")); }
-  else { const d = store.load("notes", { notes: [] }), x = t.replace(/^(заметка|запомнить|идея)[:\s]+/i, ""); d.notes.push({ id: uid(), title: "", text: x, color: "", pinned: false, created: Date.now(), updated: Date.now() }); store.save("notes", d); toast("Заметка сохранена"); }
-  qa.value = ""; delete qprev.dataset.locked; route = null; render();
+  let msg = "", undo = null;
+  if (kind === "today") { const added = addTodayTask(title, { day: w.date ? dayKey(w.date) : todayKey(), time: w.time && w.date ? timeStr(w.date) : undefined, repeat: w.repeat || undefined });
+    msg = "В Today" + (w.date && dayKey(w.date) !== todayKey() ? " на " + whenWord(w.date) : "") + ": " + title;
+    undo = added ? () => { const d = store.load("today", { tasks: [] }); d.tasks = d.tasks.filter(x => x.id !== added.id); store.save("today", d); render(); } : null; }
+  else if (kind === "remind") { let at = w.date && w.time ? w.date : null; if (!at) { at = new Date(); at.setHours(at.getHours() + 1, 0, 0, 0); } const added = addReminder(title.replace(/^напомн[а-яё]*\s+(мне\s+)?/i, ""), at, w.repeat);
+    msg = "Напомню " + whenWord(at) + " в " + timeStr(at);
+    undo = added ? () => { const d = remindData(); d.items = d.items.filter(x => x.id !== added.id); store.save("remind", d); syncAlarms(); render(); } : null; }
+  else if (kind === "event") { const d = store.load("calendar", { events: [] }), s = w.date || new Date(), id = uid(); d.events.push({ id, title, start: s.getTime(), end: w.time ? s.getTime() + 36e5 : null, allDay: !w.time, color: "#8C6EFF", repeat: w.repeat, alarm: w.time ? 15 : null, created: Date.now() }); store.save("calendar", d); syncAlarms(); msg = "В календарь: " + whenWord(s) + (w.time ? " в " + timeStr(s) : "");
+    undo = () => { const x = store.load("calendar", { events: [] }); x.events = x.events.filter(e => e.id !== id); store.save("calendar", x); syncAlarms(); render(); }; }
+  else if (kind === "summa") { const line = t.replace(/^(трата|расход|summa|сумма)[:\s]+/i, "").replace(/^доход[:\s]+/i, "+"), at = Date.now();
+    let box; try { box = JSON.parse(localStorage.getItem("orbit.inbox.summa") || "[]"); } catch (e) { box = []; } box.push({ line, t: at }); localStorage.setItem("orbit.inbox.summa", JSON.stringify(box));
+    msg = "В Summa: " + line + " — запишется, когда откроешь Summa";
+    undo = () => { let b; try { b = JSON.parse(localStorage.getItem("orbit.inbox.summa") || "[]"); } catch (e) { b = []; } b = b.filter(x => x.t !== at); if (b.length) localStorage.setItem("orbit.inbox.summa", JSON.stringify(b)); else localStorage.removeItem("orbit.inbox.summa"); }; }
+  else { const d = store.load("notes", { notes: [] }), x = t.replace(/^(заметка|запомнить|идея)[:\s]+/i, ""), id = uid(); d.notes.push({ id, title: "", text: x, color: "", pinned: false, created: Date.now(), updated: Date.now() }); store.save("notes", d); msg = "Заметка сохранена";
+    undo = () => { const n = store.load("notes", { notes: [] }); n.notes = n.notes.filter(z => z.id !== id); store.save("notes", n); render(); }; }
+  const shown = kind === "summa" ? t : title;
+  qa.value = ""; delete qprev.dataset.locked; route = null; qprev.innerHTML = ""; qprev.hidden = true;
+  qaFly(shown, kind, () => { render(); qaHit(kind); toast(msg, undo); });
 }
 
 /* ── settings, backup ── */
@@ -161,7 +223,8 @@ function settingsForm(){
   let name;
   sheet("Настройки", body => {
     name = field(body, "Как к тебе обращаться", settings.name || "", "Имя");
-    toggle(body, "Тема", ["Тёмная", "Светлая", "Как в телефоне"], ["dark", "light", "auto"].indexOf(settings.theme || "dark"), i => { settings.theme = ["dark", "light", "auto"][i]; store.save("settings", settings); applyTheme(); });
+    body.append(h("label", { text: "Стиль — листай и выбирай" }), themeCarousel(),
+      h("p", { class: "hint", style: "margin-top:2px", text: SYNC.cfg().on ? "Тот же стиль включится на компьютере и других телефонах." : "Те же 9 стилей, что в Orbit на компьютере. С синхронизацией выбор переносится на все устройства." }));
     body.append(h("label", { text: "Gemini (EchoNote, Assistant, чеки в Summa)" }));
     body.append(h("button", { class: "btn ghost", type: "button", style: "width:100%", onclick: () => keyForm() }, icon("lock"), geminiKey() ? "Ключ сохранён — изменить" : "Добавить ключ"));
     body.append(h("label", { text: "Напоминания" }));
@@ -176,7 +239,7 @@ function settingsForm(){
       h("button", { class: "btn ghost grow", type: "button", onclick: exportBackup }, icon("download"), "Сохранить"),
       h("button", { class: "btn ghost grow", type: "button", onclick: () => file.click() }, icon("upload"), "Восстановить")));
     body.append(h("p", { class: "hint", text: sc.on ? "Данные синхронизируются с компьютером. Копия на всякий случай — тоже не лишняя." : "Все данные Orbit хранятся только на этом телефоне. Делай копию раз в неделю — и при смене телефона просто восстанови её." }));
-    body.append(h("p", { class: "hint", style: "margin-top:14px;text-align:center", text: "Orbit для телефона · версия 1.1" }));
+    body.append(h("p", { class: "hint", style: "margin-top:14px;text-align:center", text: "Orbit для телефона · версия 1.2" }));
   }, () => { settings.name = name.value.trim(); store.save("settings", settings); render(); return null; });
 }
 function installHelp(){
