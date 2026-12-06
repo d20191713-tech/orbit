@@ -552,7 +552,7 @@ function typos(a, b){
   return d[a.length][b.length];
 }
 function learn(title, cat){ const t = norm(title); if (t){ state.learned = state.learned || {}; state.learned[t] = cat; } }
-const AMOUNT = /(\$\s*)?(\d{1,3}(?:[  ]\d{3})+(?:[.,]\d+)?|\d+(?:[.,]\d+)?)\s*(тенге|теңге|тг|₸|kzt|тысяч[аи]?|тыс\.?|млн|mln|к|k|т(?![а-яё])|м(?![а-яё])|m(?![a-z])|\$|usd|долл[а-я]*|сум[а-я]*|sum|so'm|сўм)?/gi;
+const AMOUNT = /(\$\s*)?(\d{1,3}(?:[  ]\d{3})+(?:[.,]\d+)?|\d+(?:[.,]\d+)?)\s*((?:тенге|теңге|тг|₸|kzt|тысяч[аи]?|тыс\.?|млн|mln|к|k|т|м|m|\$|usd|долл[а-я]*|сум[а-я]*|sum|so'm|сўм)(?![a-zа-яёўқғҳ]))?/gi;
 function parseOne(part){
   let s = part.trim(); const p = { cur: "UZS", income: false, yesterday: false };
   if (s.startsWith("+")){ p.income = true; s = s.slice(1).trim(); }
@@ -968,6 +968,14 @@ function renderPlans(){
         h("span", { class: "pill " + (due ? "good" : gotM ? "good" : ""), text: due ? "пришла?" : gotM ? "✓ получено" : whenText(nextDate(i.day, i.lastGot)) }),
         h("span", { class: "num small", style: "font-weight:600", text: priceText(i) })));
     });
+    /* what actually came this month: each one can be changed or deleted (tap) */
+    const came = monthTx(curYm()).filter(t => t.income).sort((a, b) => b.t - a.t);
+    if (came.length){
+      inc.append(h("div", { class: "tiny muted", style: "margin:10px 0 2px", text: "Получено в этом месяце — нажми, чтобы изменить или удалить" }));
+      came.slice(0, 8).forEach(t => inc.append(h("button", { class: "item", type: "button", onclick: () => editTx(t) },
+        h("span", { class: "grow" }, h("b", { text: t.title || t.cat }), h("span", { class: "tiny muted", text: new Date(t.t).getDate() + " " + MONTHS_GEN[new Date(t.t).getMonth()] + " · " + (t.cat || "") })),
+        h("span", { class: "num small good", style: "font-weight:600", text: "+" + money(t.amount) }))));
+    }
   }
   const subs = $("subs"); subs.replaceChildren();
   if (!state.subs.length) subs.append(h("div", { class: "empty", text: "Spotify, интернет, связь: добавь один раз — в день оплаты Summa спросит «Оплатил?» и только тогда запишет трату." }));
@@ -1107,9 +1115,11 @@ function ghParse(json){ const o = JSON.parse(json || "{}"), d = ghEmpty(); GH_CO
 function ghMerge(b, l, r){
   const m = ghEmpty(), H = o => o === undefined ? null : JSON.stringify(o);
   GH_COLS.forEach(col => {
-    const keys = new Set([...Object.keys(b.c[col] || {}), ...Object.keys(l.c[col] || {}), ...Object.keys(r.c[col] || {})]);
+    // this phone's list came back empty while the last sync had several records (data lost or reset): nothing is deleted
+    const bc = !Object.keys(l.c[col] || {}).length && Object.keys(b.c[col] || {}).length >= 3 ? {} : (b.c[col] || {});
+    const keys = new Set([...Object.keys(bc), ...Object.keys(l.c[col] || {}), ...Object.keys(r.c[col] || {})]);
     keys.forEach(k => {
-      const bo = (b.c[col] || {})[k], lo = (l.c[col] || {})[k], ro = (r.c[col] || {})[k];
+      const bo = bc[k], lo = (l.c[col] || {})[k], ro = (r.c[col] || {})[k];
       const hb = H(bo), hl = H(lo), hr = H(ro);
       const pick = hl === hb ? ro : hr === hb ? lo : (lo !== undefined ? lo : ro);
       if (pick !== undefined) m.c[col][k] = pick;
@@ -1149,7 +1159,7 @@ async function ghEncrypt(plain, salt){
 async function ghDecrypt(o){
   const salt = ghUnb64(o.salt), iv = ghUnb64(o.iv), ct = ghUnb64(o.ct), mac = ghUnb64(o.mac);
   const k = await ghKeys(gh.pass, salt, +o.iter);
-  if (!await crypto.subtle.verify("HMAC", k.mac, mac, ghJoin(iv, ct))) throw new Error("Неверный пароль синхронизации");
+  if (!await crypto.subtle.verify("HMAC", k.mac, mac, ghJoin(iv, ct))) throw new Error("Неверный пароль синхронизации: на ПК и на телефоне должен быть один и тот же пароль");
   return ghDec.decode(await crypto.subtle.decrypt({ name: "AES-CBC", iv }, k.enc, ct));
 }
 

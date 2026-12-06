@@ -1,5 +1,5 @@
 // Orbit offline cache: every program opens without internet. The version changes with each build.
-const CACHE = "orbit-202612061817";
+const CACHE = "orbit-202612062329";
 const FILES = ["./", "apple-touch-icon.png", "assist.js", "assistant.html", "calendar.html", "cards.html", "diary.html", "echo.html", "focus.html", "goals.html", "icon-192.png", "icon-512.png", "index.html", "kit.css", "kit.js", "manifest.webmanifest", "notes.html", "projects.html", "remind.html", "stories.js", "summa.html", "themes.css", "today.html", "manifest.webmanifest"];
 self.addEventListener("install", e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES)).then(() => self.skipWaiting())); });
 self.addEventListener("activate", e => { e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k.startsWith("orbit-") && k !== CACHE).map(k => caches.delete(k)))).then(() => self.clients.claim())); });

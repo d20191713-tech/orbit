@@ -110,8 +110,7 @@ function drawCards(){
   if (!cs.length) { list.append(emptyState(deckCards(d.id).length ? "Не нашлось" : "Карточек нет", deckCards(d.id).length ? "" : "Добавь первые: по одной или списком «слово - перевод».")); return; }
   cs.forEach(c => list.append(h("div", { class: "item", onclick: () => editCard(c, d) },
     h("div", { class: "grow" }, h("div", { style: "font-weight:600", text: c.front }), h("div", { class: "sub", text: c.back })),
-    h("span", { class: "pill" + (isDue(c) ? " acc" : ""), text: isDue(c) ? "сегодня" : (c.interval || 0) >= 21 ? "выучено" : whenWord(fromKey(c.due)) }),
-    h("button", { class: "iconbtn", "aria-label": "Прочитать вслух", onclick: e => { e.stopPropagation(); say(c.front, d); } }, icon("volume")))));
+    h("span", { class: "pill" + (isDue(c) ? " acc" : ""), text: isDue(c) ? "сегодня" : (c.interval || 0) >= 21 ? "выучено" : whenWord(fromKey(c.due)) }))));
 }
 
 /* ── review ── */
@@ -137,10 +136,8 @@ function renderReview(page){
   let showBtn = null;
   const flash = h("div", { class: "flash" + (review.flipped ? " flipped" : ""), onclick: flip },
     h("div", { class: "inner" },
-      h("div", { class: "face" }, h("small", { text: d ? d.name : "" }), h("div", { class: "word", text: front }), h("div", { class: "tap", text: "нажми, чтобы перевернуть" }),
-        h("button", { class: "iconbtn say", "aria-label": "Прочитать вслух", onclick: e => { e.stopPropagation(); say(front, rev ? null : d); } }, icon("volume"))),
-      h("div", { class: "face rear" }, h("small", { text: front }), h("div", { class: "word", text: back }),
-        h("button", { class: "iconbtn say", "aria-label": "Прочитать вслух", onclick: e => { e.stopPropagation(); say(back, rev ? d : null); } }, icon("volume")))));
+      h("div", { class: "face" }, h("small", { text: d ? d.name : "" }), h("div", { class: "word", text: front }), h("div", { class: "tap", text: "нажми, чтобы перевернуть" })),
+      h("div", { class: "face rear" }, h("small", { text: front }), h("div", { class: "word", text: back }))));
   page.append(flash);
   if (!review.flipped) page.append(showBtn = h("button", { class: "btn primary", style: "width:100%", text: "Показать ответ", onclick: flip }));
   else page.append(grades());

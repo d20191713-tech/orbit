@@ -100,6 +100,8 @@ function goalSheet(g){
         h("button", { class: "iconbtn", type: "button", "aria-label": "Убрать шаг", onclick: () => { g.steps.splice(i, 1); save(); close(); goalSheet(g); render(); } }, icon("close")))));
       const add = h("input", { class: "field", placeholder: "Новый шаг и Enter", onkeydown: e => { if (e.key === "Enter") { e.preventDefault(); const t = add.value.trim(); if (!t) return; (g.steps = g.steps || []).push({ t, done: false }); save(); close(); goalSheet(g); render(); } } });
       body.append(add);
+      body.append(stepsButton(() => ({ what: g.title, ctx: g.why || "", have: (g.steps || []).map(x => x.t), deadline: g.deadline || "" }),
+        got => { g.steps = g.steps || []; got.forEach(x => { if (!g.steps.some(y => y.t.toLowerCase() === x.t.toLowerCase())) g.steps.push({ t: x.t, done: false }); }); save(); close(); goalSheet(g); render(); }));
       const next = (g.steps || []).find(s => !s.done);
       if (next) body.append(h("button", { class: "btn sm ghost", type: "button", style: "margin-top:10px", onclick: () => { addTodayTask(next.t, { from: "Goals", important: true }); toast("«" + next.t + "» — в Today"); } }, icon("today"), "Следующий шаг в Today"));
     }

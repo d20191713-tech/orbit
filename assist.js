@@ -33,15 +33,29 @@
   const key = () => localStorage.getItem("summa.gemini") || "";
 
   /* ───────── Gemini ───────── */
+  /* the newer flash models «think» before answering — seconds of waiting for these small jobs: asked not to (Gemini 3 takes
+     a «minimal» level, Gemini 2.5 a budget of 0; a model that takes neither is asked as is). What worked is remembered per model. */
+  async function gFetch(model, body, key, signal){
+    const mk = "orbit.gthink." + model; let mode = +(localStorage.getItem(mk) || 0);
+    for (; mode < 3; mode++){
+      const b = JSON.parse(JSON.stringify(body)); b.generationConfig = b.generationConfig || {};
+      if (mode === 0) b.generationConfig.thinkingConfig = { thinkingLevel: "minimal" };
+      if (mode === 1) b.generationConfig.thinkingConfig = { thinkingBudget: 0 };
+      const r = await fetch("https://generativelanguage.googleapis.com/v1beta/models/" + model + ":generateContent", { method: "POST", headers: { "Content-Type": "application/json", "x-goog-api-key": key }, body: JSON.stringify(b), signal });
+      if (r.status === 400 && mode < 2){ const t = await r.clone().text(); if (!/API_KEY|API key|PERMISSION|location/i.test(t)) { try { localStorage.setItem(mk, String(mode + 1)); } catch (e) {} continue; } }
+      return r;
+    }
+  }
+
   async function ask(contents, opts){
     opts = opts || {};
     if (!key()) { const e = new Error("nokey"); e.nokey = true; throw e; }
     const body = { contents, generationConfig: Object.assign({ temperature: opts.temperature == null ? 0.25 : opts.temperature }, opts.json ? { responseMimeType: "application/json" } : {}) };
     if (opts.system) body.systemInstruction = { parts: [{ text: opts.system }] };
     let last = "";
-    for (const model of ["gemini-flash-latest", "gemini-flash-lite-latest"]){
+    for (const model of opts.fast ? ["gemini-flash-lite-latest", "gemini-flash-latest"] : ["gemini-flash-latest", "gemini-flash-lite-latest"]){
       let r;
-      try { r = await fetch("https://generativelanguage.googleapis.com/v1beta/models/" + model + ":generateContent", { method: "POST", headers: { "Content-Type": "application/json", "x-goog-api-key": key() }, body: JSON.stringify(body), signal: opts.signal }); }
+      try { r = await gFetch(model, body, key(), opts.signal); }
       catch (e) { if (e && e.name === "AbortError") throw e; throw new Error("Нет интернета — ассистенту нужен Gemini."); }
       if (r.status === 400 || r.status === 401 || r.status === 403){ const t = await r.text(); if (/API_KEY|API key|PERMISSION/i.test(t)) throw new Error("Gemini не принял ключ — проверь его в настройках Orbit."); last = "Gemini ответил ошибкой " + r.status + "."; continue; }
       if (!r.ok){ last = r.status === 429 ? "Gemini сейчас перегружен или дневной лимит исчерпан — попробуй чуть позже." : "Gemini ответил ошибкой " + r.status + "."; continue; }
@@ -153,7 +167,7 @@
     const diary = LS.get("orbit.diary");
     if (diary && diary.entries && diary.mode !== "pass"){ out.push("## Diary — только дата, настроение (1–5), заголовок и теги; текст дневника не передаётся"); diary.entries.slice(-120).forEach(e => out.push(e.day + " | настроение " + (e.mood || "—") + " | " + (e.title || "") + (e.tags && e.tags.length ? " | " + e.tags.join(", ") : ""))); }
     let text = out.join("\n");
-    if (text.length > 700000) text = text.slice(0, 700000) + "\n…(часть старых данных не поместилась)";
+    if (text.length > 350000) text = text.slice(0, 350000) + "\n…(часть старых данных не поместилась)";
     return text;
   }
 
@@ -270,7 +284,7 @@
     try {
       abort = window.AbortController ? new AbortController() : null;
       const turns = hist().slice(-8).filter(m => !m.error).map(m => ({ role: m.role === "user" ? "user" : "model", parts: [{ text: m.role === "user" ? m.text : JSON.stringify({ answer: m.text }) }] }));
-      const r = await ask(turns, { json: true, system: system(), signal: abort && abort.signal });
+      const r = await ask(turns, { json: true, fast: true, system: system(), signal: abort && abort.signal });
       const ms = hist(); ms.push({ role: "model", text: String(r.answer || "Не нашёл ответа."), breakdown: Array.isArray(r.breakdown) ? r.breakdown.filter(x => x && x.label) : [], actions: Array.isArray(r.actions) ? r.actions.filter(a => a && a.title && ACT[a.type]) : [], at: Date.now() }); keep(ms);
     } catch (e) {
       if (e && e.name === "AbortError") { busy = false; renderList(); sendBtn.disabled = false; return; }

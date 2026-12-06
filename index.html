@@ -118,14 +118,15 @@ function guess(text){
   const w = parseWhen(text);
   if (/^(заметка|запомнить|идея)[:\s]/i.test(text)) return "note";
   if (/^(трата|расход|доход|summa|сумма)[:\s]/i.test(text)) return "summa";
+  if (/^(карточка|card)[:\s]/i.test(text) || (/^(.+?)\s+[—–=]\s+(.+)$/.test(text) && !/\d/.test(text))) return "card";
   if (/(встреч|день рождени|лекци|концерт|приём|прием|созвон|свадьб)/i.test(text) && w.date) return "event";
   if (!w.date && /[a-zа-яё]/i.test(text) && (MONEY.test(text.trim()) || /^\+\s*\d/.test(text.trim()))) return "summa";
   if (/^напомн/i.test(text) || (w.date && w.time)) return "remind";
   if (text.length > 90) return "note";
   return "today";
 }
-const ROUTES = { today: { text: "В Today", icon: "today" }, remind: { text: "Напомнить", icon: "bell" }, event: { text: "В календарь", icon: "calendar" }, note: { text: "Заметка", icon: "notes" }, summa: { text: "В Summa", icon: "summa" } };
-const ROUTE_TARGET = { today: "today", remind: "remind", event: "calendar", note: "notes", summa: "summa" };
+const ROUTES = { today: { text: "В Today", icon: "today" }, remind: { text: "Напомнить", icon: "bell" }, event: { text: "В календарь", icon: "calendar" }, note: { text: "Заметка", icon: "notes" }, summa: { text: "В Summa", icon: "summa" }, card: { text: "Карточка", icon: "cards" } };
+const ROUTE_TARGET = { today: "today", remind: "remind", event: "calendar", note: "notes", summa: "summa", card: "cards" };
 function showRoute(){
   const t = qa.value.trim(); qprev.innerHTML = ""; qprev.hidden = !t; if (!t) { route = null; return; }
   if (!route || !qprev.dataset.locked) route = guess(t);
@@ -183,6 +184,14 @@ function quickAdd(kind){
     undo = added ? () => { const d = remindData(); d.items = d.items.filter(x => x.id !== added.id); store.save("remind", d); syncAlarms(); render(); } : null; }
   else if (kind === "event") { const d = store.load("calendar", { events: [] }), s = w.date || new Date(), id = uid(); d.events.push({ id, title, start: s.getTime(), end: w.time ? s.getTime() + 36e5 : null, allDay: !w.time, color: "#8C6EFF", repeat: w.repeat, alarm: w.time ? 15 : null, created: Date.now() }); store.save("calendar", d); syncAlarms(); msg = "В календарь: " + whenWord(s) + (w.time ? " в " + timeStr(s) : "");
     undo = () => { const x = store.load("calendar", { events: [] }); x.events = x.events.filter(e => e.id !== id); store.save("calendar", x); syncAlarms(); render(); }; }
+  else if (kind === "card") {
+    const line = t.replace(/^(карточка|card)[:\s]+/i, ""), m = line.match(/^(.+?)\s*(?:\s[—–=-]\s|	|\||;)\s*(.+)$/);
+    if (!m) { toast("Для карточки напиши «слово — перевод»"); return; }
+    const d = store.load("cards", { decks: [], cards: [] }); d.decks = d.decks || []; d.cards = d.cards || [];
+    let deck = d.decks[0]; if (!deck) { deck = { id: uid(), name: "Мои карточки", color: "#8C6EFF" }; d.decks.push(deck); }
+    const id = uid(); d.cards.push({ id, deck: deck.id, front: m[1].trim(), back: m[2].trim(), due: todayKey(), interval: 0, ease: 2.5, reps: 0, lapses: 0, created: Date.now() }); store.save("cards", d);
+    msg = "Карточка в «" + deck.name + "»: " + m[1].trim();
+    undo = () => { const x = store.load("cards", { decks: [], cards: [] }); x.cards = (x.cards || []).filter(c => c.id !== id); store.save("cards", x); render(); }; }
   else if (kind === "summa") { const line = t.replace(/^(трата|расход|summa|сумма)[:\s]+/i, "").replace(/^доход[:\s]+/i, "+"), at = Date.now();
     let box; try { box = JSON.parse(localStorage.getItem("orbit.inbox.summa") || "[]"); } catch (e) { box = []; } box.push({ line, t: at }); localStorage.setItem("orbit.inbox.summa", JSON.stringify(box));
     msg = "В Summa: " + line + " — запишется, когда откроешь Summa";

@@ -51,6 +51,9 @@ async function unlock(pass){
   const k = await deriveKey(pass, unb64(raw.salt));
   const pt = await crypto.subtle.decrypt({ name: "AES-GCM", iv: unb64(raw.iv) }, k, unb64(raw.data));   // throws on a wrong password
   key = { k, salt: raw.salt }; entries = JSON.parse(dec.decode(pt));
+  // while it is open, the diary with a password syncs too: Orbit sync gets the entries from here and gives changes back
+  SYNC.provide("diary", { load: () => ({ mode: "none", entries }), save: async d => { entries = d.entries || []; await save(); render(); } });
+  SYNC.soon();
 }
 async function setPassword(pass){
   if (!pass) { key = null; raw.mode = "none"; await save(); return; }

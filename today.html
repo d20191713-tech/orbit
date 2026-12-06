@@ -196,6 +196,8 @@ function editForm(t){
     const sl = h("div", { class: "list" }); body.append(sl);
     const draw = () => { sl.innerHTML = ""; steps.forEach((s, i) => sl.append(h("div", { class: "item", style: "padding:6px 0" }, checkBtn(s.done, () => { s.done = !s.done; draw(); }), h("input", { class: "field", value: s.t, oninput: e => s.t = e.target.value }), h("button", { class: "more", type: "button", text: "×", "aria-label": "Убрать шаг", onclick: () => { steps.splice(i, 1); draw(); } })))); };
     draw();
+    body.append(stepsButton(() => ({ what: title.value.trim(), ctx: note ? note.value.trim() : "", have: steps.map(x => x.t) }),
+      got => { got.forEach(g => { if (!steps.some(x => x.t.toLowerCase() === g.t.toLowerCase())) steps.push({ t: g.t, done: false }); }); draw(); }));
     const ns = h("input", { class: "field", placeholder: "+ шаг, Enter", onkeydown: e => { if (e.key === "Enter"){ e.preventDefault(); if (ns.value.trim()){ steps.push({ t: ns.value.trim(), done: false }); ns.value = ""; draw(); } } } }); body.append(ns);
     note = area(body, "Заметка", t.note || "", "подробности, ссылки", 3);
   }, () => {

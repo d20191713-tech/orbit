@@ -53,6 +53,22 @@ function finish(early, quiet){
   if (!early && !quiet) { chime(); toast(tm.mode === "focus" ? "Фокус закончен — " + (data.next === "long" ? "длинный перерыв " + data.lens.long : "перерыв " + data.lens.short) + " мин" : "Перерыв окончен — за дело!"); }
   render();
 }
+/* the task is done: the minutes count, the task is ticked (here and in Today), and Focus says how long it took in all */
+function finishTask(){
+  const tm = data.timer; if (!tm) return;
+  const name = tm.task || "", taskId = tm.taskId, todayId = tm.todayId;
+  finish(true, true);
+  if (taskId) { const t = data.tasks.find(x => x.id === taskId); if (t) t.done = true; save(); }
+  if (todayId) { const td = store.load("today", { tasks: [] }), t = td.tasks.find(x => x.id === todayId); if (t && !t.repeat && !t.done) { t.done = todayKey(); t.doneAt = Date.now(); store.save("today", td); } }
+  const ss = data.sessions.filter(x => x.task === name && x.mode === "focus"), total = ss.reduce((a, x) => a + (x.min || 0), 0);
+  const first = ss.length ? Math.min(...ss.map(x => x.start)) : Date.now(), days = Math.round((new Date(todayKey()) - new Date(dayKey(new Date(first)))) / 864e5);
+  render();
+  sheet("Готово!", body => {
+    body.append(h("p", { style: "font-weight:700;margin:4px 0 10px", text: "«" + name + "»" }));
+    body.append(h("div", { style: "font:800 26px var(--f-display,system-ui);color:var(--accent)", text: total ? "Решено за " + (total >= 60 ? Math.floor(total / 60) + " ч " + (total % 60) + " мин" : total + " мин") + " фокуса" : "Сделано" }));
+    if (ss.length) body.append(h("p", { class: "muted", text: ss.length + " " + plural(ss.length, "раунд", "раунда", "раундов") + (days > 0 ? " за " + (days + 1) + " дн." : " — всё сегодня") }));
+  });
+}
 function runTick(){
   clearInterval(tick);
   tick = setInterval(() => {
@@ -98,6 +114,7 @@ function renderTimer(page){
     ctrl.append(tm.paused != null ? h("button", { class: "btn primary", onclick: resume }, icon("play"), "Дальше") : h("button", { class: "btn primary", onclick: pause }, icon("pause"), "Пауза"));
     ctrl.append(h("button", { class: "btn ghost", onclick: () => finish(true) }, icon("stop"), tm.mode === "focus" ? "Стоп" : "Пропустить"));
     card.append(h("button", { class: "btn sm ghost", style: "margin-top:10px", text: "+5 минут", onclick: addFive }));
+    if (tm.mode === "focus" && (tm.taskId || tm.todayId)) card.append(h("button", { class: "btn sm primary", style: "margin:10px 0 0 8px", onclick: finishTask }, icon("check"), "Задача готова"));
   }
   const n = sessionsOn(todayKey()).length % 4, pomos = h("div", { class: "pomos", title: "До длинного перерыва" });
   for (let i = 0; i < 4; i++) pomos.append(h("i", { class: i < n ? "on" : "" })); card.append(pomos);

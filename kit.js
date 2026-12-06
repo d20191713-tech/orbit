@@ -515,14 +515,27 @@ function keyForm(then){
   }, { saveText: "Сохранить", onDelete: geminiKey() ? () => { setGeminiKey(""); toast("Ключ удалён"); } : null, deleteText: "Удалить ключ" });
 }
 /* parts: [{ text }] or [{ inline_data: { mime_type, data } }] */
+/* the newer flash models «think» before answering — seconds of waiting for these small jobs: asked not to (Gemini 3 takes
+   a «minimal» level, Gemini 2.5 a budget of 0; a model that takes neither is asked as is). What worked is remembered per model. */
+async function gFetch(model, body, key, signal){
+  const mk = "orbit.gthink." + model; let mode = +(localStorage.getItem(mk) || 0);
+  for (; mode < 3; mode++){
+    const b = JSON.parse(JSON.stringify(body)); b.generationConfig = b.generationConfig || {};
+    if (mode === 0) b.generationConfig.thinkingConfig = { thinkingLevel: "minimal" };
+    if (mode === 1) b.generationConfig.thinkingConfig = { thinkingBudget: 0 };
+    const r = await fetch("https://generativelanguage.googleapis.com/v1beta/models/" + model + ":generateContent", { method: "POST", headers: { "Content-Type": "application/json", "x-goog-api-key": key }, body: JSON.stringify(b), signal });
+    if (r.status === 400 && mode < 2){ const t = await r.clone().text(); if (!/API_KEY|API key|PERMISSION|location/i.test(t)) { try { localStorage.setItem(mk, String(mode + 1)); } catch (e) {} continue; } }
+    return r;
+  }
+}
 async function gemini(parts, opts){
   opts = opts || {};
   if (!geminiKey()) throw new Error("Нужен ключ Gemini — Настройки Orbit → «Ключ Gemini».");
-  const body = JSON.stringify({ contents: [{ parts }], generationConfig: Object.assign({ temperature: opts.temperature == null ? 0.3 : opts.temperature }, opts.json ? { responseMimeType: "application/json" } : {}) });
+  const body = { contents: [{ parts }], generationConfig: Object.assign({ temperature: opts.temperature == null ? 0.3 : opts.temperature }, opts.json ? { responseMimeType: "application/json" } : {}) };
   let lastErr = "";
-  for (const model of ["gemini-flash-latest", "gemini-flash-lite-latest"]){
+  for (const model of opts.fast ? ["gemini-flash-lite-latest", "gemini-flash-latest"] : ["gemini-flash-latest", "gemini-flash-lite-latest"]){
     let r;
-    try { r = await fetch("https://generativelanguage.googleapis.com/v1beta/models/" + model + ":generateContent", { method: "POST", headers: { "Content-Type": "application/json", "x-goog-api-key": geminiKey() }, body }); }
+    try { r = await gFetch(model, body, geminiKey()); }
     catch (e) { throw new Error("Нет интернета — Gemini недоступен."); }
     if (r.status === 400 || r.status === 401 || r.status === 403){ const t = await r.text(); if (/API_KEY|API key|PERMISSION/i.test(t)) throw new Error("Gemini не принял ключ — проверь его в настройках."); lastErr = "Gemini ответил ошибкой " + r.status + "."; continue; }
     if (!r.ok){ lastErr = r.status === 429 ? "Gemini сейчас перегружен или дневной лимит исчерпан — попробуй позже." : "Gemini ответил ошибкой " + r.status + "."; continue; }
@@ -533,6 +546,35 @@ async function gemini(parts, opts){
     try { return JSON.parse(text.replace(/^```(?:json)?|```$/g, "").trim()); } catch (e) { lastErr = "Не получилось разобрать ответ Gemini."; }
   }
   throw new Error(lastErr || "Gemini не ответил.");
+}
+/* «Разбить на шаги»: one way for Today, Goals and the rest. Any answer shape is understood (an object, a bare list, strings,
+   other key names, plain lines). Returns [{ t, day }]. */
+async function aiSteps(what, ctx, have, deadline){
+  const today = new Date(), dk = dayKey(today);
+  const prompt = "Раздели дело на 3–7 конкретных маленьких шагов. Каждый шаг — одно действие на один подход. Начинай с глагола, коротко (до 8 слов), на языке дела, по порядку. " +
+    "Для каждого шага day — через сколько дней от сегодня его сделать (0 — сегодня)" + (deadline ? ", все до " + deadline : ", не дальше 14 дней") + ". Сегодня " + dk + ".\n" +
+    "Дело: " + what + "\n" + (ctx ? "Подробности: " + ctx + "\n" : "") + (have && have.length ? "Уже есть шаги (не повторяй): " + have.join("; ") + "\n" : "") +
+    'Ответ — только JSON: {"steps":[{"text":"Купить коробки","day":0}]}';
+  const r = await gemini([{ text: prompt }], { json: true, temperature: 0.4 });
+  const list = Array.isArray(r) ? r : r && typeof r === "object" ? (r.steps || r["шаги"] || r.items || r.tasks || Object.values(r).find(Array.isArray) || []) : [];
+  const clean = x => String(x || "").replace(/^\s*(?:[-*•]|\d+[.)]|шаг\s*\d+[:.)]?)\s*/i, "").trim();
+  const out = list.map(x => typeof x === "string" ? { t: clean(x), day: 0 } : { t: clean(x && (x.text || x.step || x.title || x.name || x.task || x["шаг"])), day: Math.max(0, Math.min(365, parseInt(x && x.day, 10) || 0)) })
+    .filter(x => x.t.length > 1);
+  if (!out.length) throw new Error("Gemini не предложил шагов — сформулируй дело чуть конкретнее.");
+  return out;
+}
+/* the button for it: shows «думает…», adds what came, says what went wrong */
+function stepsButton(get, add){
+  const b = h("button", { class: "btn sm ghost", type: "button", style: "margin:4px 0 8px" }, icon("list"), "Разбить на шаги с Gemini");
+  b.onclick = async () => {
+    const q = get(); if (!q.what) { toast("Сначала напиши, что нужно сделать"); return; }
+    if (!geminiKey()) { toast("Нужен ключ Gemini — Настройки Orbit → «Ключ Gemini»"); return; }
+    b.disabled = true; const old = b.lastChild.textContent; b.lastChild.textContent = "Gemini думает…";
+    try { const st = await aiSteps(q.what, q.ctx, q.have, q.deadline); add(st); toast("Шагов: " + st.length + " — лишние можно убрать"); }
+    catch (e) { toast("Не получилось: " + (e.message || e)); }
+    b.disabled = false; b.lastChild.textContent = old;
+  };
+  return b;
 }
 /* a phone photo is 3–12 MB: shrink it before sending or keeping */
 function shrinkImage(file, max){
@@ -744,6 +786,85 @@ const SYNC = (() => {
     assistant: { cols: { history: { list: d => d.history = d.history || [], id: x => s(x.id || Math.round(n(x.at))), keep: x => !!x.error,
       canon: x => ({ id: s(x.id || Math.round(n(x.at))), q: s(x.q), a: s(x.a), mode: s(x.mode), kind: s(x.kind) || "analyze", subject: s(x.subject) || "auto", at: Math.round(n(x.at)), hadImage: b(x.photo || x.hadImage) }) } } }
   };
+  /* Summa: the same file and form as Summa's own sync (summa-sync.enc, boxed as "summa"), so money syncs from every Orbit page,
+     not only while Summa is open. These functions are Summa's own, copied from summa-mobile.html. */
+  const SUMMA = (() => {
+    const GH_COLS = ["tx", "subs", "incomes", "debts", "jars", "budgets", "learned"], GH_SCAL = ["rate", "kzt", "rateDate", "customExp", "customInc"];
+    const ymOf = d => d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0");
+    const uid8 = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
+    const ghR = (x, n) => { const f = Math.pow(10, n); return Math.round((+x || 0) * f) / f; };
+    const ghEmpty = () => { const c = {}; GH_COLS.forEach(k => c[k] = {}); return { c, s: {} }; };
+
+    /* the shared form: the same field names as on the PC */
+    function ghCanonOf(st, ms){
+      const d = ghEmpty(), c = d.c;
+      ["subs", "incomes", "debts", "jars"].forEach(k => (st[k] || []).forEach(x => { if (x && !x.id) x.id = uid8(); }));
+      Object.values(ms).flat().forEach(t => { if (t && t.id) c.tx[t.id] = { id: t.id, t: Math.round(+t.t), title: t.title || "", cat: t.cat || "", amount: ghR(t.amount, 2), orig: ghR(t.orig != null ? t.orig : t.amount, 4), cur: t.cur || "UZS", income: !!t.income, src: t.src || "" }; });
+      (st.subs || []).forEach(s => c.subs[s.id] = { id: s.id, name: s.name || "", cat: s.cat || "", orig: ghR(s.orig, 4), cur: s.cur || "UZS", day: +s.day || 0, lastPaid: s.lastPaid || null, remind: s.remind == null || s.remind === "" ? null : +s.remind, snooze: s.snooze || null });
+      (st.incomes || []).forEach(i => c.incomes[i.id] = { id: i.id, name: i.name || "", cat: i.cat || "", orig: ghR(i.orig, 4), cur: i.cur || "UZS", day: +i.day || 0, lastGot: i.lastGot || null, snooze: i.snooze || null });
+      (st.debts || []).forEach(x => c.debts[x.id] = { id: x.id, person: x.person || "", note: x.note || "", orig: ghR(x.orig, 4), cur: x.cur || "UZS", iOwe: !!x.iOwe, due: x.due || null, closed: !!x.closed, created: Math.round(+x.created || 0) });
+      (st.jars || []).forEach(j => c.jars[j.id] = { id: j.id, name: j.name || "", target: ghR(j.target, 2), saved: ghR(j.saved, 2), deadline: j.deadline || null });
+      (st.budgets || []).forEach(b => { if (b && b.cat) c.budgets[b.cat] = { cat: b.cat, limit: ghR(b.limit, 2) }; });
+      Object.keys(st.learned || {}).forEach(k => c.learned[k] = String(st.learned[k]));
+      d.s = { rate: ghR(st.rate, 4), kzt: ghR(st.kzt, 4), rateDate: st.rateDate || "", customExp: (st.customExp || []).map(String), customInc: (st.customInc || []).map(String) };
+      return d;
+    }
+    function ghApplyTo(doc, cur){
+      const st = Object.assign({}, JSON.parse(JSON.stringify(cur || {})));
+      const by = k => { const m = {}; (st[k] || []).forEach(x => { if (x && x.id) m[x.id] = x; }); return m; };
+      const vals = k => Object.values((doc.c || {})[k] || {});
+      ["subs", "incomes", "debts"].forEach(k => { const old = by(k); st[k] = vals(k).map(o => Object.assign({}, old[o.id] || {}, o)); });
+      st.jars = vals("jars").map(o => Object.assign({}, o));
+      st.budgets = vals("budgets").map(o => ({ cat: o.cat, limit: +o.limit || 0 }));
+      st.learned = Object.assign({}, (doc.c || {}).learned || {});
+      const s = doc.s || {};
+      if (+s.rate > 100) st.rate = +s.rate;
+      if (+s.kzt > 0) st.kzt = +s.kzt;
+      if ("rateDate" in s) st.rateDate = s.rateDate || "";
+      if (Array.isArray(s.customExp)) st.customExp = s.customExp.map(String);
+      if (Array.isArray(s.customInc)) st.customInc = s.customInc.map(String);
+      const ms = {};
+      vals("tx").sort((a, b) => a.t - b.t).forEach(o => { const ym = ymOf(new Date(+o.t)); (ms[ym] = ms[ym] || []).push({ id: o.id, t: +o.t, title: o.title || "", cat: o.cat || "", amount: +o.amount || 0, orig: +o.orig || 0, cur: o.cur || "UZS", income: !!o.income, src: o.src || "" }); });
+      return { st, ms };
+    }
+    const ghNormalize = doc => { const r = ghApplyTo(doc, {}); return ghCanonOf(r.st, r.ms); };
+    function ghJson(d){
+      const c = {}; GH_COLS.forEach(k => { const o = {}; Object.keys(d.c[k] || {}).sort().forEach(id => o[id] = d.c[k][id]); c[k] = o; });
+      const s = {}; GH_SCAL.forEach(k => { if (d.s && k in d.s) s[k] = d.s[k]; });
+      return JSON.stringify({ v: 1, c, s });
+    }
+    function ghParse(json){ const o = JSON.parse(json || "{}"), d = ghEmpty(); GH_COLS.forEach(k => Object.assign(d.c[k], (o.c || {})[k] || {})); d.s = Object.assign({}, o.s || {}); return d; }
+
+    /* not changed here since the last sync → theirs wins (deletions too); changed only here → ours; changed on both → ours */
+    function ghMerge(b, l, r){
+      const m = ghEmpty(), H = o => o === undefined ? null : JSON.stringify(o);
+      GH_COLS.forEach(col => {
+        // this phone's list came back empty while the last sync had several records (data lost or reset): nothing is deleted
+        const bc = !Object.keys(l.c[col] || {}).length && Object.keys(b.c[col] || {}).length >= 3 ? {} : (b.c[col] || {});
+        const keys = new Set([...Object.keys(bc), ...Object.keys(l.c[col] || {}), ...Object.keys(r.c[col] || {})]);
+        keys.forEach(k => {
+          const bo = bc[k], lo = (l.c[col] || {})[k], ro = (r.c[col] || {})[k];
+          const hb = H(bo), hl = H(lo), hr = H(ro);
+          const pick = hl === hb ? ro : hr === hb ? lo : (lo !== undefined ? lo : ro);
+          if (pick !== undefined) m.c[col][k] = pick;
+        });
+      });
+      GH_SCAL.forEach(k => {
+        const bo = (b.s || {})[k], lo = (l.s || {})[k], ro = (r.s || {})[k];
+        let pick;
+        if (bo === undefined && ro !== undefined) pick = Array.isArray(lo) && Array.isArray(ro) ? [...new Set([...ro, ...lo].map(String))] : ro;   // first sync here: the shared copy wins, lists joined
+        else pick = H(lo) === H(bo) ? (ro !== undefined ? ro : lo) : lo;
+        if (pick !== undefined) m.s[k] = pick;
+      });
+      return m;
+    }
+    return { empty: ghEmpty, canon: ghCanonOf, apply: ghApplyTo, normalize: ghNormalize, json: ghJson, parse: ghParse, merge: ghMerge };
+  })();
+  const summaCache = () => { try { const c = JSON.parse(localStorage.getItem("summa.cache") || "null"); return c && typeof c === "object" ? c : null; } catch (e) { return null; } };
+  /* a page can hand over data it keeps itself — the diary with a password gives its entries while it is unlocked */
+  const providers = {};
+  const loadOf = app => providers[app] ? providers[app].load() : store.load(app, {});
+  const MISMATCH = "Пароль синхронизации не подходит к данным в облаке. На ПК и на телефоне должен быть один и тот же пароль — введи здесь тот, что на компьютере";
   const colsOf = app => Object.keys(APPS[app].cols);
   const empty = app => { const c = {}; colsOf(app).forEach(k => c[k] = {}); return c; };
   const idOf = (col, x) => col.id ? col.id(x) : s(x.id);
@@ -773,8 +894,10 @@ const SYNC = (() => {
   function merge(app, bs, l, r){
     const m = empty(app);
     colsOf(app).forEach(col => {
-      new Set([...Object.keys(bs[col] || {}), ...Object.keys(l[col] || {}), ...Object.keys(r[col] || {})]).forEach(k => {
-        const bo = (bs[col] || {})[k], lo = (l[col] || {})[k], ro = (r[col] || {})[k], hb = H(bo), hl = H(lo), hr = H(ro);
+      // this phone's list came back empty while the last sync had several records (data lost or reset): nothing is deleted
+      const bc = !Object.keys(l[col] || {}).length && Object.keys(bs[col] || {}).length >= 3 ? {} : (bs[col] || {});
+      new Set([...Object.keys(bc), ...Object.keys(l[col] || {}), ...Object.keys(r[col] || {})]).forEach(k => {
+        const bo = bc[k], lo = (l[col] || {})[k], ro = (r[col] || {})[k], hb = H(bo), hl = H(lo), hr = H(ro);
         const pick = hl === hb ? ro : hr === hb ? lo : (lo !== undefined ? lo : ro);
         if (pick !== undefined && pick !== null) m[col][k] = pick;
       });
@@ -799,17 +922,29 @@ const SYNC = (() => {
     const bits = new Uint8Array(await crypto.subtle.deriveBits({ name: "PBKDF2", hash: "SHA-256", salt, iterations: iter }, base, 512));
     return keyCache[id] = { enc: await crypto.subtle.importKey("raw", bits.slice(0, 32), { name: "AES-CBC" }, false, ["encrypt", "decrypt"]), mac: await crypto.subtle.importKey("raw", bits.slice(32), { name: "HMAC", hash: "SHA-256" }, false, ["sign", "verify"]) };
   }
-  async function encrypt(plain, pass, salt){
+  async function encrypt(plain, pass, salt, app){
     const k = await keys(pass, salt, ITER), iv = crypto.getRandomValues(new Uint8Array(16));
     const ct = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-CBC", iv }, k.enc, te.encode(plain)));
     const mac = new Uint8Array(await crypto.subtle.sign("HMAC", k.mac, join(iv, ct)));
-    return JSON.stringify({ app: "orbit", v: 1, kdf: "pbkdf2-sha256", iter: ITER, salt: b64(salt), iv: b64(iv), ct: b64(ct), mac: b64(mac) });
+    return JSON.stringify({ app: app || "orbit", v: 1, kdf: "pbkdf2-sha256", iter: ITER, salt: b64(salt), iv: b64(iv), ct: b64(ct), mac: b64(mac) });
   }
   async function decrypt(box, pass){
     const o = JSON.parse(box); if (o.app !== "orbit" && o.app !== "summa") throw new Error("В gist лежит чужой файл");
     const iv = unb64(o.iv), ct = unb64(o.ct), k = await keys(pass, unb64(o.salt), +o.iter || ITER);
-    if (!await crypto.subtle.verify("HMAC", k.mac, unb64(o.mac), join(iv, ct))) throw new Error("Неверный пароль синхронизации");
+    if (!await crypto.subtle.verify("HMAC", k.mac, unb64(o.mac), join(iv, ct))) { const e = new Error("Неверный пароль синхронизации"); e.wrong = true; throw e; }
     return td.decode(await crypto.subtle.decrypt({ name: "AES-CBC", iv }, k.enc, ct));
+  }
+  /* how many bytes of data a box holds (no password needed): an empty program file is tiny — not even one record fits in 64 */
+  const cipherLen = box => { try { return unb64(JSON.parse(box).ct).length; } catch (e) { return Infinity; } };
+  async function opens(files, pass, except, dataOnly){
+    for (const name of Object.keys(files)) if (ours(name) && name !== except && (!dataOnly || cipherLen(files[name]) > 64)) { try { await decrypt(files[name], pass); return true; } catch (e) {} }
+    return false;
+  }
+  /* a file this password can't open: an EMPTY one left from an old password is replaced (when this password opens the real data);
+     anything else means the passwords on the devices differ */
+  async function staleOr(files, pass, name, box){
+    if (cipherLen(box) <= 64 && await opens(files, pass, name, true)) return true;
+    throw new Error(MISMATCH);
   }
   const saltOf = box => { try { const o = JSON.parse(box); return o && o.salt ? unb64(o.salt) : null; } catch (e) { return null; } };
   const ours = name => name === "summa-sync.enc" || /^orbit-.*\.enc$/.test(name);
@@ -859,20 +994,35 @@ const SYNC = (() => {
         if (!salt && files["summa-sync.enc"]) salt = saltOf(files["summa-sync.enc"]);
         if (!salt) salt = crypto.getRandomValues(new Uint8Array(16));
         const puts = {}, todo = []; let decOk = 0;
+        if (Object.keys(files).some(ours) && !await opens(files, c.pass, null, false)) throw new Error(MISMATCH);
         for (const app of Object.keys(APPS)){
-          const data = store.load(app, {});
+          const data = loadOf(app);
           if (APPS[app].skip && APPS[app].skip(data)) continue;
           const file = "orbit-" + app + ".enc", box = files[file];
-          let remote = empty(app);
+          let remote = empty(app), stale = false;
           if (box){
             try { remote = normalize(app, parse(app, await decrypt(box, c.pass))); decOk++; }
-            catch (e) { if (!(app === "settings" && decOk > 0)) throw e; }   // a style file made with another password: ours replaces it
+            catch (e) { if (!e.wrong) throw e; if (!(app === "settings" && decOk > 0)) stale = await staleOr(files, c.pass, file, box); else stale = true; }
           }
           let base; try { base = parse(app, localStorage.getItem("orbit.syncbase." + app)); } catch (e) { base = empty(app); }
           const snap = canonOf(app, data), merged = merge(app, base, snap, remote), mj = toJson(merged);
           if (mj !== toJson(snap)) todo.push({ app, snap, merged });
-          if (!box || mj !== toJson(remote)) puts[file] = { content: await encrypt(mj, c.pass, salt) };
+          if (!box || stale || mj !== toJson(remote)) puts[file] = { content: await encrypt(mj, c.pass, salt) };
           todo.push({ app, base: mj });
+        }
+        /* Summa's money, in Summa's own file */
+        const sbox = files["summa-sync.enc"], scache = summaCache();
+        if (sbox || scache){
+          let sremote = SUMMA.empty(), sstale = false;
+          if (sbox){
+            try { sremote = SUMMA.normalize(JSON.parse(await decrypt(sbox, c.pass))); }
+            catch (e) { if (!e.wrong) throw e; sstale = await staleOr(files, c.pass, "summa-sync.enc", sbox); }
+          }
+          let sbase; try { sbase = SUMMA.parse(localStorage.getItem("summa.ghbase")); } catch (e) { sbase = SUMMA.empty(); }
+          const cur = scache || {}, ssnap = SUMMA.canon(cur.state || {}, cur.months || {}), smerged = SUMMA.merge(sbase, ssnap, sremote), smj = SUMMA.json(smerged);
+          if (smj !== SUMMA.json(ssnap)) todo.push({ summa: true, snap: ssnap, merged: smerged });
+          if (!sbox || sstale || smj !== SUMMA.json(sremote)) puts["summa-sync.enc"] = { content: await encrypt(smj, c.pass, salt, "summa") };
+          todo.push({ summa: true, base: smj });
         }
         if (Object.keys(puts).length){
           if (c.gist){ const chk = await readAll(c, c.gist); if (Object.keys(puts).some(f => chk[f] !== files[f])) continue; }   // another device wrote meanwhile: start over
@@ -881,15 +1031,28 @@ const SYNC = (() => {
         }
         applying = true;
         for (const t of todo){
+          if (t.summa){
+            if (t.base !== undefined){ localStorage.setItem("summa.ghbase", t.base); continue; }
+            const sc = summaCache() || {}, now = SUMMA.canon(sc.state || {}, sc.months || {});
+            const put = SUMMA.json(now) !== SUMMA.json(t.snap) ? SUMMA.merge(t.snap, now, t.merged) : t.merged;   // typed meanwhile: kept, sent next time
+            res.added += Object.keys(put.c.tx).filter(k => !(k in now.c.tx)).length;
+            res.removed += Object.keys(now.c.tx).filter(k => !(k in put.c.tx)).length;
+            res.edited += Object.keys(put.c.tx).filter(k => k in now.c.tx && H(now.c.tx[k]) !== H(put.c.tx[k])).length;
+            const r = SUMMA.apply(put, sc.state || {});
+            localStorage.setItem("summa.cache", JSON.stringify(Object.assign({}, sc, { state: r.st, months: r.ms }))); res.changed.push("summa");
+            continue;
+          }
           if (t.base !== undefined){ localStorage.setItem("orbit.syncbase." + t.app, t.base); continue; }
-          const data = store.load(t.app, {}), now = canonOf(t.app, data);
+          const data = loadOf(t.app), now = canonOf(t.app, data);
           const put = toJson(now) !== toJson(t.snap) ? merge(t.app, t.snap, now, t.merged) : t.merged;   // changed during the sync: kept, sent next time
           Object.keys(put).forEach(col => {
             res.added += Object.keys(put[col]).filter(k => !(k in now[col])).length;
             res.removed += Object.keys(now[col]).filter(k => !(k in put[col])).length;
             res.edited += Object.keys(put[col]).filter(k => k in now[col] && H(now[col][k]) !== H(put[col][k])).length;
           });
-          applyTo(t.app, put, data); store.save(t.app, data); res.changed.push(t.app);
+          applyTo(t.app, put, data);
+          if (providers[t.app]) await providers[t.app].save(data); else store.save(t.app, data);
+          res.changed.push(t.app);
         }
         applying = false;
         c.last = new Date().toLocaleString("ru-RU", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }); c.error = "";
@@ -924,7 +1087,8 @@ const SYNC = (() => {
     setInterval(() => { if (pendingReload && !openSheets.length && !busy) location.reload(); }, 1000);
   }
   const synced = name => name in APPS;
-  return { run, soon, start, describe, cfg, saveCfg, synced, get busy(){ return busy; }, _canon: canonOf, _apps: APPS };
+  const provide = (app, p) => { if (p) providers[app] = p; else delete providers[app]; };
+  return { run, soon, start, describe, cfg, saveCfg, synced, provide, get busy(){ return busy; }, _canon: canonOf, _apps: APPS, _summa: SUMMA };
 })();
 (() => { const save = store.save; store.save = (name, data) => { const ok = save(name, data); if (SYNC.synced(name)) SYNC.soon(); return ok; }; })();
 addEventListener("load", () => SYNC.start());
@@ -936,7 +1100,7 @@ function syncForm(){
     body.append(h("p", { class: "muted", style: "margin:0 0 6px", text: "Все программы Orbit и Summa одинаковые на телефоне и на компьютере. Данные лежат в скрытом gist на твоём GitHub, зашифрованные паролем синхронизации: без пароля их не прочитать даже GitHub." }));
     if (c.on){
       body.append(h("p", { class: c.error ? "bad" : "good", style: "margin:8px 0", text: c.error ? "Последняя попытка: " + c.error : "Включена" + (c.last ? " · последняя синхронизация " + c.last : "") }));
-      body.append(h("p", { class: "hint", text: "Идёт сама: при открытии Orbit, после изменений и раз в 2 минуты. Дневник с паролем на телефоне не синхронизируется (его записи зашифрованы)." }));
+      body.append(h("p", { class: "hint", text: "Идёт сама: при открытии Orbit, после изменений и раз в 2 минуты — все программы и Summa. Дневник с паролем синхронизируется, пока он открыт." }));
       body.append(h("button", { class: "btn ghost", type: "button", style: "width:100%;margin-top:8px", onclick: async e => {
         e.target.disabled = true; e.target.textContent = "Синхронизирую…";
         const r = await SYNC.run(true);
@@ -945,6 +1109,21 @@ function syncForm(){
         else toast("Всё уже синхронизировано");
         e.target.disabled = false; e.target.textContent = "Синхронизировать сейчас";
       } }, "Синхронизировать сейчас"));
+      /* the password here differs from the computer's: type it again without setting everything up anew */
+      const passBox = h("div", { hidden: !c.error });
+      const np = h("input", { class: "field", type: "text", placeholder: "пароль синхронизации, как на компьютере", autocomplete: "off", autocapitalize: "off", spellcheck: "false" });
+      passBox.append(h("label", { text: "Пароль синхронизации" }), np, h("button", { class: "btn primary", type: "button", style: "width:100%;margin-top:8px", onclick: async e => {
+        const v = np.value.trim(); if (v.length < 6) { toast("Пароль — не короче 6 символов"); return; }
+        const cc = SYNC.cfg(); cc.pass = v; cc.error = ""; SYNC.saveCfg(cc);
+        e.target.disabled = true; e.target.textContent = "Проверяю…";
+        const r = await SYNC.run(true);
+        e.target.disabled = false; e.target.textContent = "Сохранить и синхронизировать";
+        if (r && r.error) { toast("Синхронизация: " + r.error); return; }
+        try { sessionStorage.setItem("orbit.syncToast", r && r.changed.length ? "Синхронизировано: " + SYNC.describe(r) : "Пароль подошёл — всё синхронизировано"); } catch (x) {}
+        location.reload();
+      } }, "Сохранить и синхронизировать"));
+      body.append(passBox);
+      if (!c.error) body.append(h("button", { class: "btn ghost", type: "button", style: "width:100%;margin-top:8px", onclick: e => { passBox.hidden = false; e.target.remove(); np.focus(); } }, "Ввести пароль заново"));
       body.append(h("button", { class: "btn ghost", type: "button", style: "width:100%;margin-top:8px", onclick: () => {
         SYNC.saveCfg({ token: "", pass: "", gist: "", last: "", error: "", on: false });
         Object.keys(SYNC._apps).forEach(a => localStorage.removeItem("orbit.syncbase." + a)); localStorage.removeItem("summa.ghbase");
